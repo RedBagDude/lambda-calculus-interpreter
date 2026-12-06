@@ -1,23 +1,17 @@
 #pragma once
 
 #include <string>
-#include <vector>
 #include "Token.h"
 
-class Lexer {
-private:
-    std::string input;
-    size_t position;
-    std::vector<Token> tokens;
 
-    Token getNextToken();
+namespace Lexer {
 
-    char peek();
-    char expect();
-    char consume();
-    bool check();
+    std::string get_number(const std::string& input, size_t& position);
+    std::string get_identifier(const std::string& input, size_t& position);
 
-public:
-    Lexer(): input(""), position(0) {}
-    std::vector<Token> tokenize(std::string);
+    std::optional<Token> skip(const std::string& input, size_t& position);
+    Token find_token(const std::string& input, size_t& position);
+
+    Token get_next_token( const std::string& input, size_t& position);
+    std::vector<Token> tokenize(const std::string& input);
 };

@@ -2,103 +2,146 @@
 #include "Lexer.h"
 #include <string>
 #include <vector>
+#include <optional>
 
-class Lexer {
-private:
-    std::string input;
-    size_t position;
-    std::vector<Token> tokens;
+namespace Lexer {
 
-    std::string get_next_sequence( bool is_digit ) {
-        /**
-         * Function for consuming a straight sequence of digits or alphanumeric(plus _) depending on the 
-         * bool being passed as a parameter (as long it doesn't reach the end of the file)
-         * True = Only digits
-         * False = Alphanumeric + '_' 
-         */
+    namespace detail {
 
-        std::string sequence = "";
-        while( position < input.length() && (is_digit ? isdigit(input[position]) : (isalnum(input[position]) || input[position] == '_') ) )
-            sequence += input[position++];
+        std::string get_number( const std::string& input, size_t& position) {
+            /**
+             * Function for consuming a straight sequence of digits
+             */
+            auto start = position;
+            while( position < input.length() && isdigit(static_cast<unsigned char>(input[position])) ) 
+                position++;
 
-        return sequence;
-    }
-
-    Token get_next_token() {
-
-        /**
-         * Funcion that returns a token while 
-         * consuming the characters corresponding to it 
-         */
-
-        
-        
-        //Ignores the blank space
-        while (position < input.length() && std::isspace(static_cast<unsigned char>(input[position]))
-            && input[position] != '\n') position++;
-
-        //Verify if it's end of file |1|
-        if (position >= input.length()) return Token(TokenType::END_OF_FILE, "");
-        
-        //Multiline and single line comments with -...- 
-        if (input[position] == '-') {
-            position++;
-            while ( input[position++] != '-' && position < input.length() );
+            return input.substr(start, position - start);
         }
 
-        //Identifiers
-        if(islower(input[position]))
-            return Token(TokenType::IDENTIFIER, get_next_sequence(false));
+        std::string get_identifier( const std::string& input, size_t& position) {
+            /**
+             * Function for consuming a straight sequence of alphanumeric characters and underscores
+             */
 
-        //Numbers
-        if(isdigit(input[position]))
-            return Token(TokenType::NUMBER, get_next_sequence(true));
-        
-        //Macro
-        if(input[position++] == '$')
-            return Token(TokenType::MACRO, get_next_sequence(false));
+            auto start = position;
+            while( position < input.length() && (isalnum(static_cast<unsigned char>(input[position])) || input[position] == '_') ) 
+                position++;
 
-        //IO
-        if(input[position++] == '@')
-            return Token(TokenType::IO, get_next_sequence(false));
-
-        //Verify if it's end of file |2|
-        if (position >= input.length()) return Token(TokenType::END_OF_FILE, "");
-
-        switch (input[position++]) {
-            case 'L':
-                return Token(TokenType::LAMBDA);
-            case '(':
-                return Token(TokenType::LPAREN);
-            case ')':
-                return Token(TokenType::RPAREN);
-            case '.':
-                return Token(TokenType::DOT);
-            case '=':
-                return Token(TokenType::ASSIGN);
-            case ';':
-                return Token(TokenType::SEMICOLON);
-            default:
-                return Token(TokenType::UNKNOWN);   
+            return input.substr(start, position - start);
         }
-        
-        
+
+        std::optional<Token> skip( const std::string& input, size_t& position ) {
+
+            /**
+             * Function for skipping blank spaces and comments (single line and multiline) in the input string
+             * It returns an optional token, which is empty if it has skipped a blank space or comment,
+             *  or a token if it has reached the end of the file
+             */
+
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
+            
+            //Ignores the blank space
+            while (position < input.length() && std::isspace(static_cast<unsigned char>(input[position]))
+                && input[position] != '\n') position++;
+
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
+
+            //Multiline and single line comments with -...- 
+            if (input[position] == '-') {
+                position++;
+                while ( position < input.length() && input[position] != '-' ) position++;
+                if(position < input.length()) position++;
+            }
+
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
+
+            return std::nullopt;
+        }
+
+
+        Token find_token(const std::string& input, size_t& position) {
+
+            /**
+             * Function for finding the next token in the input string
+             */
+
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
+
+            //Identifiers
+            if(islower(static_cast<unsigned char>(input[position])))
+                return Token(TokenType::IDENTIFIER, get_identifier(input, position));
+
+            //Numbers
+            if(isdigit(static_cast<unsigned char>(input[position])))
+                return Token(TokenType::NUMBER, get_number(input, position));
+            
+            //Macro or IO with no valid identifier after the prefix
+            if(input[position] == '$' || input[position] == '@') {
+                char prefix = input[position++];
+
+                if(position < input.length() && islower(static_cast<unsigned char>(input[position]))) 
+                    return Token(prefix == '$' ? TokenType::MACRO : TokenType::IO, get_identifier(input, position));
+                
+                return Token(TokenType::UNKNOWN, std::string(1, prefix) + get_identifier(input, position));
+                
+            }
+
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
+
+            switch (input[position++]) {
+                case 'L':
+                    return Token(TokenType::LAMBDA);
+                case '(':
+                    return Token(TokenType::LPAREN);
+                case ')':
+                    return Token(TokenType::RPAREN);
+                case '.':
+                    return Token(TokenType::DOT);
+                case '=':
+                    return Token(TokenType::ASSIGN);
+                case ';':
+                    return Token(TokenType::SEMICOLON);
+                default:
+                    return Token(TokenType::UNKNOWN, std::string(1, input[position - 1]));   
+            }
+        }
+
+        Token get_next_token( const std::string& input, size_t& position) {
+
+            /**
+             * Function for getting the next token in the input string skipping blank spaces and comments
+             */
+
+            auto skipped = skip(input, position);
+            if(skipped.has_value()) return skipped.value();
+            
+            return find_token(input, position);
+        }
     }
     
+    std::vector<Token> tokenize(const std::string& input) {
 
-public:
-    Lexer(): input(""), position(0) {}
-    
-    std::vector<Token> tokenize(std::string) {
+        /**
+         * Function for tokenizing the input string, returning a vector of tokens
+         */
         
-        Token actual = get_next_token();
+        std::vector<Token> tokens;
+        size_t position = 0;
+
+        Token actual = detail::get_next_token(input, position);
         tokens.push_back(actual);
 
         while(actual.type != TokenType::END_OF_FILE) {
-            actual = get_next_token();
+            actual = detail::get_next_token(input, position);
             tokens.push_back(actual);
         }
-
+        
         return tokens;
     }
-};
+}
