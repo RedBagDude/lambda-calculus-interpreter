@@ -1,5 +1,5 @@
-#include "Token.h"
-#include "Lexer.h"
+#include "../include/Token.h"
+#include "../include/Lexer.h"
 #include <string>
 #include <vector>
 #include <optional>
@@ -31,20 +31,13 @@ namespace Lexer {
             return input.substr(start, position - start);
         }
 
-        std::optional<Token> skip( const std::string& input, size_t& position ) {
+        std::optional<Token> skip_comment( const std::string& input, size_t& position ) { 
 
             /**
-             * Function for skipping blank spaces and comments (single line and multiline) in the input string
-             * It returns an optional token, which is empty if it has skipped a blank space or comment,
+             * Function for skippingcomments in the input string
+             * It returns an optional token, which is empty if it has skipped a comment,
              *  or a token if it has reached the end of the file
              */
-
-            //EOF
-            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
-            
-            //Ignores the blank space
-            while (position < input.length() && std::isspace(static_cast<unsigned char>(input[position]))
-                && input[position] != '\n') position++;
 
             //EOF
             if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
@@ -63,11 +56,21 @@ namespace Lexer {
         }
 
 
-        Token find_token(const std::string& input, size_t& position) {
+        Token get_next_token(const std::string& input, size_t& position) {
 
             /**
-             * Function for finding the next token in the input string
+             * Function for getting the next token in the input string
              */
+
+            //Skip comments
+            auto skipped = skip_comment(input, position);
+            if(skipped.has_value()) return skipped.value();
+
+            //Ignore blank spaces
+            if(position < input.length() && std::isspace(static_cast<unsigned char>(input[position]))) {
+                position++;
+                return get_next_token(input, position);
+            }
 
             //EOF
             if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
@@ -110,18 +113,6 @@ namespace Lexer {
                 default:
                     return Token(TokenType::UNKNOWN, std::string(1, input[position - 1]));   
             }
-        }
-
-        Token get_next_token( const std::string& input, size_t& position) {
-
-            /**
-             * Function for getting the next token in the input string skipping blank spaces and comments
-             */
-
-            auto skipped = skip(input, position);
-            if(skipped.has_value()) return skipped.value();
-            
-            return find_token(input, position);
         }
     }
     
