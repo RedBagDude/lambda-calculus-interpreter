@@ -59,6 +59,9 @@ inline std::string tokentype_to_string(TokenType tt) {
     case TokenType::NUMBER:
         return "NUMBER";
 
+    case TokenType::UNKNOWN:
+        return "UNKNOWN";
+
     }
     return "UNKNOWN";
 }

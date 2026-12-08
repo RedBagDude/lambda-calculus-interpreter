@@ -1,7 +1,8 @@
 #pragma once
 
-#include <string>
 #include "Token.h"
+
+#include <string>
 #include <vector>
 #include <optional>
 

@@ -1,0 +1,3 @@
+$succ = Ln.Lf.Lx.f (n f x);
+$add = Lm.Ln.m $succ n;
+main = @writeInt($add @readInt() @readInt());

@@ -71,3 +71,26 @@ inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument) 
 inline Definition makeDefinition(const std::string& name, Term term, bool isMacro) {
     return Definition{name, term, isMacro};
 }
+
+// Function to convert a Term to a string representation
+
+inline std::string termToString(const Term& term) {
+    return std::visit([](const auto& value) -> std::string {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, Variable>) {
+            return value.name;
+        } else if constexpr (std::is_same_v<T, Number>) {
+            return std::to_string(value.value);
+        } else if constexpr (std::is_same_v<T, Macro>) {
+            return "$" + value.name;
+        } else if constexpr (std::is_same_v<T, Application>) {
+            return "(" + termToString(*value.function) + " " + termToString(*value.argument) + ")";
+        } else if constexpr (std::is_same_v<T, Lambda>) {
+            return "L" + value.parameter + "." + termToString(*value.body);
+        } else if constexpr (std::is_same_v<T, IO>) {
+            std::string out = "@" + value.function + "(";
+            if (value.argument) out += termToString(*value.argument);
+            return out + ")";
+        }
+    }, term.value);
+}

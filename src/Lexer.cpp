@@ -1,8 +1,4 @@
-#include "../include/Token.h"
 #include "../include/Lexer.h"
-#include <string>
-#include <vector>
-#include <optional>
 
 namespace Lexer {
 

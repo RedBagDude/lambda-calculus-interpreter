@@ -1,9 +1,12 @@
 #pragma once
 
-#include "../include/Token.h"
-#include "../include/AST.h"
-#include <vector>
+#include "Token.h"
+#include "AST.h"
+
+#include <stdexcept>
 #include <string>
+#include <vector>
+#include <memory>
 
 class Parser {
 private:

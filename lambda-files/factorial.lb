@@ -1,0 +1,10 @@
+$z = Lf.(Lx.f (x x))(Lx.f (x x));
+$succ = Ln.Lf.Lx.f (n f x);
+$mul = Lm.Ln.Lf.m (n f);
+$pred = Ln.Lf.Lx.n (Lg.Lh.h (g f)) (Lu.x) (Lu.u);
+$true = Lx.Ly.x;
+$false = Lx.Ly.y;
+$isZero = Ln.n (Lx.$false) $true;
+$if = Lp.Lx.Ly.p x y;
+$fact = $z (Lf.Ln.$if ($isZero n) 1 ($mul n (f ($pred n))));
+main = @writeInt($fact @readInt());
