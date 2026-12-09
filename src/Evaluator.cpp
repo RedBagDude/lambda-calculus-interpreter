@@ -1,6 +1,3 @@
-// ============================================================
-// src/Evaluator.cpp
-// ============================================================
 #include "../include/Evaluator.h"
 #include <iostream>
 #include <limits>
@@ -43,6 +40,19 @@ std::string Evaluator::fresh_name(const std::string& base, const std::set<std::s
     return candidate;
 }
 
+std::optional< std::map <std::string, std::string> > Evaluator::terms_are_equal(const Term& first, const Term& second) {
+    
+    if (std::holds_alternative<Lambda>(first.value) && std::holds_alternative<Lambda>(second.value)) {
+        
+        auto = terms_are_equal()
+
+        //AQUÍ JONATHAN
+
+    }
+    
+    return std::nullopt;
+}
+
 //---------------------------------------------
 // Number <-> Church encoding
 //---------------------------------------------
@@ -60,6 +70,7 @@ Term Evaluator::churchOf(int n) {
 // asNumber: detecta Church numerals. Solo reduce cabezas (eval CBN, WHNF):
 // el término puede llevar thunks de Z sin reducir en posiciones de argumento y
 // un CBV completo los desplegaría sin fin.
+
 std::optional<int> Evaluator::asNumber(const Term& t) {
     Term normalized = eval(t);
 
@@ -144,6 +155,7 @@ Term Evaluator::normalize(const Term& term) {
         // Si se normaliza el cuerpo de la lambda antes de aplicar el argumento,
         // el cuerpo de Z se normaliza con el argumento aun simbolico y la
         // recursion se desplega sin fin.
+
         Term head = eval(term);
 
         if (std::holds_alternative<Lambda>(head.value)) {

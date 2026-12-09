@@ -1,6 +1,3 @@
-// ============================================================
-// include/Evaluator.h
-// ============================================================
 #pragma once
 #include "AST.h"
 #include <map>
@@ -18,6 +15,8 @@ private:
 
     std::set<std::string> freeVars(const Term& term);
     std::string fresh_name(const std::string& base, const std::set<std::string>& used);
+    bool terms_are_equal(const Term& first, const Term& second);
+
     Term substitute(const Term& body, std::string param, const Term& replace);
     Term churchOf(int n);
     Term normalize(const Term& term);
