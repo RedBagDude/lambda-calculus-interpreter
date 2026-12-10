@@ -4,6 +4,19 @@
 #include <stdexcept>
 #include <variant>
 
+/**
+TODO LIST
+
+-give error with macro self-reference/recursion
+-replacing terms with macro name
+    -utility method to evaluate "equality" between two terms
+    -...
+-fix the interpreter syntax
+-replace Call-By-Name for Call-By-Need
+
+*/
+
+
 //---------------------------------------------
 // Helper functions
 //---------------------------------------------
@@ -46,7 +59,7 @@ std::optional< std::map <std::string, std::string> > Evaluator::terms_are_equal(
         
         auto = terms_are_equal()
 
-        //AQUÍ JONATHAN
+        //AQUÍ
 
     }
     

@@ -38,10 +38,22 @@ namespace Lexer {
             //EOF
             if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
 
-            //Multiline and single line comments with -...- 
-            if (input[position] == '-') {
-                position++;
-                while ( position < input.length() && input[position] != '-' ) position++;
+            //Single line comments with --
+            if ( position + 1 >= input.length() && input[position] == '-' && input[position+1] == '-' ) {
+                position += 2;
+                while ( position < input.length() && input[position] != '\n' ) position++;
+                if(position < input.length()) position++;
+            }
+
+            //Multiline comments with /**/
+
+            /**
+                AQUIIIIIIIIIIIIIIII
+                
+            */
+            if ( position + 1 >= input.length() && input[position] == '-' && input[position+1] == '-' ) {
+                position += 2;
+                while ( position < input.length() && input[position] != '\n' ) position++;
                 if(position < input.length()) position++;
             }
 
