@@ -28,9 +28,8 @@ namespace Lexer {
         }
 
         std::optional<Token> skip_comment( const std::string& input, size_t& position ) { 
-
             /**
-             * Function for skippingcomments in the input string
+             * Function for skipping comments in the input string
              * It returns an optional token, which is empty if it has skipped a comment,
              *  or a token if it has reached the end of the file
              */
@@ -45,16 +44,14 @@ namespace Lexer {
                 if(position < input.length()) position++;
             }
 
-            //Multiline comments with /**/
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
 
-            /**
-                AQUIIIIIIIIIIIIIIII
-                
-            */
-            if ( position + 1 >= input.length() && input[position] == '-' && input[position+1] == '-' ) {
+            //Multiline comments with /**/
+            if ( position + 1 >= input.length() && input[position] == '/' && input[position+1] == '*' ) {
                 position += 2;
-                while ( position < input.length() && input[position] != '\n' ) position++;
-                if(position < input.length()) position++;
+                while ( position + 1 < input.length() && input[position] != '*' && input[position] != '/' ) position++;
+                if(position < input.length()) position+=2;
             }
 
             //EOF
@@ -65,7 +62,6 @@ namespace Lexer {
 
 
         Token get_next_token(const std::string& input, size_t& position) {
-
             /**
              * Function for getting the next token in the input string
              */
