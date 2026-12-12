@@ -1,6 +1,4 @@
-// ============================================================
-// src/main.cpp
-// ============================================================
+
 #include "../include/Token.h"
 #include "../include/Lexer.h"
 #include "../include/Parser.h"
@@ -31,7 +29,7 @@ int main(int argc, char** argv) {
     try {
         tokens = Lexer::tokenize(src);
     } catch (const std::exception& e) {
-        std::cerr << "error léxico: " << e.what() << "\n";
+        std::cerr << "Lexical error: " << e.what() << "\n";
         return 1;
     }
 
@@ -40,7 +38,7 @@ int main(int argc, char** argv) {
         Parser p(tokens);
         prog = p.parseProgram();
     } catch (const std::exception& e) {
-        std::cerr << "error de sintaxis: " << e.what() << "\n";
+        std::cerr << "Syntax error: " << e.what() << "\n";
         return 1;
     }
 
@@ -48,8 +46,7 @@ int main(int argc, char** argv) {
         Evaluator ev(prog);
         Term result = ev.run();
     } catch (const std::exception& e) {
-        std::cerr << "[debug] excepción en run(): " << e.what() << "\n";
-        std::cerr << "error de evaluación: " << e.what() << "\n";
+        std::cerr << "Evaluation error: " << e.what() << "\n";
         return 1;
     }
 

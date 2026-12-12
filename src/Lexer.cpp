@@ -38,7 +38,7 @@ namespace Lexer {
             if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
 
             //Single line comments with --
-            if ( position + 1 >= input.length() && input[position] == '-' && input[position+1] == '-' ) {
+            if ( position + 1 < input.length() && input[position] == '-' && input[position+1] == '-' ) {
                 position += 2;
                 while ( position < input.length() && input[position] != '\n' ) position++;
                 if(position < input.length()) position++;
@@ -48,10 +48,10 @@ namespace Lexer {
             if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
 
             //Multiline comments with /**/
-            if ( position + 1 >= input.length() && input[position] == '/' && input[position+1] == '*' ) {
+            if ( position + 1 < input.length() && input[position] == '/' && input[position+1] == '*' ) {
                 position += 2;
-                while ( position + 1 < input.length() && input[position] != '*' && input[position] != '/' ) position++;
-                if(position < input.length()) position+=2;
+                while ( position + 1 < input.length() && input[position] != '*' && input[position+1] != '/' ) position++;
+                if(position + 1 < input.length()) position+=2;
             }
 
             //EOF

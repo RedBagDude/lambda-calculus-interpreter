@@ -13,6 +13,7 @@ private:
     std::vector<Token> tokens;
     size_t current;
     size_t current_definition;
+    std::string current_definition_name;
 
     Token peek() const;
     Token advance();

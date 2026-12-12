@@ -1,18 +1,15 @@
 #include "../include/Evaluator.h"
-#include <iostream>
-#include <limits>
-#include <stdexcept>
-#include <variant>
 
 /**
 TODO LIST
 
--give error with macro self-reference/recursion
--replacing terms with macro name
-    -utility method to evaluate "equality" between two terms
-    -...
 -fix the interpreter syntax
 -replace Call-By-Name for Call-By-Need
+-Add continuations to IO
+-Imports
+-STD
+-REPL
+-File input
 
 */
 
@@ -53,17 +50,81 @@ std::string Evaluator::fresh_name(const std::string& base, const std::set<std::s
     return candidate;
 }
 
-std::optional< std::map <std::string, std::string> > Evaluator::terms_are_equal(const Term& first, const Term& second) {
-    
-    if (std::holds_alternative<Lambda>(first.value) && std::holds_alternative<Lambda>(second.value)) {
-        
-        auto = terms_are_equal()
+bool Evaluator::alpha_eq(const Term& t1, const Term& t2, std::map<std::string, std::string>& env) {
+    /**
+     * Verifies if two terms are alpha-equivalent
+     */
 
-        //AQUÍ
-
+    // Variable
+    if (std::holds_alternative<Variable>(t1.value) &&
+        std::holds_alternative<Variable>(t2.value)) {
+        const auto& x = std::get<Variable>(t1.value).name;
+        const auto& y = std::get<Variable>(t2.value).name;
+        auto it = env.find(x);
+        if (it != env.end()) return it->second == y;
+        return x == y;
     }
+
+    // Number
+    if (std::holds_alternative<Number>(t1.value) &&
+        std::holds_alternative<Number>(t2.value)) {
+        return std::get<Number>(t1.value).value == std::get<Number>(t2.value).value;
+    }
+
+    //Number and Church numeral
+    if ( (std::holds_alternative<Number>(t1.value) && std::holds_alternative<Lambda>(t2.value)) ||
+         (std::holds_alternative<Lambda>(t1.value) && std::holds_alternative<Number>(t2.value)) ) {
+        auto n1 = std::holds_alternative<Number>(t1.value) ? std::get<Number>(t1.value).value : asNumber(t1).value_or(-1);
+        auto n2 = std::holds_alternative<Number>(t2.value) ? std::get<Number>(t2.value).value : asNumber(t2).value_or(-1);
+        return n1 == n2;
+    }
+
+    // Macro
+    if (std::holds_alternative<Macro>(t1.value) &&
+        std::holds_alternative<Macro>(t2.value)) {
+        return std::get<Macro>(t1.value).name == std::get<Macro>(t2.value).name;
+    }
+
+    // Application
+    if (std::holds_alternative<Application>(t1.value) &&
+        std::holds_alternative<Application>(t2.value)) {
+        const auto& a1 = std::get<Application>(t1.value);
+        const auto& a2 = std::get<Application>(t2.value);
+        return alpha_eq(*a1.function, *a2.function, env) &&
+               alpha_eq(*a1.argument, *a2.argument, env);
+    }
+
+    // Lambda
+    if (std::holds_alternative<Lambda>(t1.value) &&
+        std::holds_alternative<Lambda>(t2.value)) {
+        const auto& l1 = std::get<Lambda>(t1.value);
+        const auto& l2 = std::get<Lambda>(t2.value);
+
+        // Save the current mapping for l1.parameter if it exists
+        auto it = env.find(l1.parameter);
+        bool had_previous = (it != env.end());
+        std::string previous = had_previous ? it->second : "";
+
+        env[l1.parameter] = l2.parameter;
+        bool result = alpha_eq(*l1.body, *l2.body, env);
+
+        // Restore the previous mapping if it existed, or remove it if it didn't
+        if (had_previous) env[l1.parameter] = previous;
+        else env.erase(l1.parameter);
+
+        return result;
+    }
+
     
-    return std::nullopt;
+    return false;
+}
+
+bool Evaluator::alpha_eq(const Term& t1, const Term& t2) {
+    /**
+     * Wrapper for alpha_eq with an empty environment
+     */
+    std::map<std::string, std::string> env;
+    return alpha_eq(t1, t2, env);
 }
 
 //---------------------------------------------
@@ -80,12 +141,8 @@ Term Evaluator::churchOf(int n) {
     return makeLambda(f, makeLambda(x, body));
 }
 
-// asNumber: detecta Church numerals. Solo reduce cabezas (eval CBN, WHNF):
-// el término puede llevar thunks de Z sin reducir en posiciones de argumento y
-// un CBV completo los desplegaría sin fin.
-
 std::optional<int> Evaluator::asNumber(const Term& t) {
-    Term normalized = eval(t);
+    Term normalized = eval(t, true);
 
     if (std::holds_alternative<Number>(normalized.value))
         return std::get<Number>(normalized.value).value;
@@ -101,7 +158,7 @@ std::optional<int> Evaluator::asNumber(const Term& t) {
     std::shared_ptr<Term> cur = lam_x.body;
     int count = 0;
     while (true) {
-        Term node = eval(*cur);
+        Term node = *cur;
         if (std::holds_alternative<Variable>(node.value)) {
             auto& v = std::get<Variable>(node.value);
             return v.name == x_name ? std::optional<int>(count) : std::nullopt;
@@ -152,192 +209,44 @@ Term Evaluator::substitute(const Term& body, std::string param, const Term& repl
 }
 
 //---------------------------------------------
-// normalize: CBN, forma normal (no diverge con Z)
-//---------------------------------------------
-Term Evaluator::normalize(const Term& term) {
-    if (std::holds_alternative<Number>(term.value)) return term;
-    if (std::holds_alternative<Variable>(term.value)) return term;
-
-    if (std::holds_alternative<Lambda>(term.value)) {
-        auto& lam = std::get<Lambda>(term.value);
-        return makeLambda(lam.parameter, normalize(*lam.body));
-    }
-
-    if (std::holds_alternative<Application>(term.value)) {
-        // Orden normal: primero la cabeza a WHNF (CBN) y solo despues el cuerpo.
-        // Si se normaliza el cuerpo de la lambda antes de aplicar el argumento,
-        // el cuerpo de Z se normaliza con el argumento aun simbolico y la
-        // recursion se desplega sin fin.
-
-        Term head = eval(term);
-
-        if (std::holds_alternative<Lambda>(head.value)) {
-            auto& lam = std::get<Lambda>(head.value);
-            return makeLambda(lam.parameter, normalize(*lam.body));
-        }
-
-        // Stuck: NO normalices el argumento (CBN), para no diverger con Z
-        return head;
-    }
-
-    if (std::holds_alternative<IO>(term.value)) {
-        auto& io = std::get<IO>(term.value);
-
-        if (io.function == "writeTerm") {
-            if (!io.argument) throw std::runtime_error("writeTerm requires an argument");
-            Term val = normalize(*io.argument);
-            std::cout << termToString(val) << "\n";
-            return term;  // ya impreso: se devuelve la IO para no reimprimirla
-        }
-
-        if (io.function == "writeInt") {
-            if (!io.argument) throw std::runtime_error("writeInt requires an argument");
-            Term val = normalize(*io.argument);
-            // asNumber cuenta la cabeza del numeral (CBN): no toca los thunks de Z
-            if (auto n = asNumber(val)) {
-                std::cout << *n << "\n";
-            } else throw std::runtime_error("writeInt: the argument is not a Church numeral");
-            return term;  // ya impreso: se devuelve la IO para no reimprimirla
-        }
-
-        if (io.function == "readInt") {
-            std::string input_str;
-            if (!(input >> input_str)) throw std::runtime_error("readInt: no input available");
-            input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            try {
-                return makeNumber(std::stoi(input_str));
-            } catch (const std::invalid_argument&) {
-                throw std::runtime_error("readInt: invalid integer input");
-            } catch (const std::out_of_range&) {
-                throw std::runtime_error("readInt: integer out of range");
-            }
-        }
-
-        throw std::runtime_error("IO desconocido: @" + io.function);
-    }
-
-    if (std::holds_alternative<Macro>(term.value)) {
-        std::string name = std::get<Macro>(term.value).name;
-        auto it = environment.find(name);
-        if (it == environment.end())
-            throw std::runtime_error("macro no definida: $" + name);
-        return normalize(it->second);
-    }
-
-    throw std::runtime_error("normalize: término no reconocido");
-}
-
-//---------------------------------------------
-// eval: CBN (WHNF)
+// Evaluation
 //---------------------------------------------
 
-Term Evaluator::eval(const Term& term) {
-    if (std::holds_alternative<Number>(term.value)) return term;
-    if (std::holds_alternative<Variable>(term.value)) return term;
-    if (std::holds_alternative<Lambda>(term.value)) return term;
-
-    if (std::holds_alternative<Application>(term.value)) {
-        auto& app = std::get<Application>(term.value);
-        Term function = eval(*app.function);
-
-        if (std::holds_alternative<Lambda>(function.value)) {
-            auto& lam = std::get<Lambda>(function.value);
-            // @readInt se lee UNA vez: Z duplica el argumento al sustituir y sin
-            // esto cada copia volveria a leer de stdin.
-            Term argument = std::holds_alternative<IO>(app.argument->value) ? eval(*app.argument) : *app.argument;
-            Term result = substitute(*lam.body, lam.parameter, argument);
-            return eval(result);
-        }
-        else if (std::holds_alternative<Number>(function.value)) {
-            int n = std::get<Number>(function.value).value;
-            Term church = churchOf(n);
-            auto& lam = std::get<Lambda>(church.value);
-            Term argument = std::holds_alternative<IO>(app.argument->value) ? eval(*app.argument) : *app.argument;
-            Term result = substitute(*lam.body, lam.parameter, argument);
-            return eval(result);
-        }
-
-        return makeApplication(function, *app.argument);
-    }
-
-    if (std::holds_alternative<IO>(term.value)) {
-        auto& io = std::get<IO>(term.value);
-
-        if (io.function == "writeTerm") {
-            if (!io.argument) throw std::runtime_error("writeTerm requires an argument");
-            Term val = normalize(*io.argument);
-            std::cout << termToString(val) << "\n";
-            return term;  // ya impreso: se devuelve la IO para no reimprimirla
-        }
-
-        if (io.function == "writeInt") {
-            if (!io.argument) throw std::runtime_error("writeInt requires an argument");
-            Term val = normalize(*io.argument);
-            // asNumber cuenta la cabeza del numeral (CBN): no toca los thunks de Z
-            if (auto n = asNumber(val)) {
-                std::cout << *n << "\n";
-            } else throw std::runtime_error("writeInt: the argument is not a Church numeral");
-            return term;  // ya impreso: se devuelve la IO para no reimprimirla
-        }
-
-        if (io.function == "readInt") {
-            std::string input_str;
-            if (!(input >> input_str)) throw std::runtime_error("readInt: no input available");
-            input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            try {
-                return makeNumber(std::stoi(input_str));
-            } catch (const std::invalid_argument&) {
-                throw std::runtime_error("readInt: invalid integer input");
-            } catch (const std::out_of_range&) {
-                throw std::runtime_error("readInt: integer out of range");
-            }
-        }
-
-        throw std::runtime_error("IO desconocido: @" + io.function);
-    }
-
-    if (std::holds_alternative<Macro>(term.value)) {
-        std::string name = std::get<Macro>(term.value).name;
-        auto it = environment.find(name);
-        if (it == environment.end())
-            throw std::runtime_error("macro no definida: $" + name);
-        return eval(it->second);
-    }
-
-    throw std::runtime_error("eval: término no reconocido");
-}
-
-//---------------------------------------------
-// eval con CBV (solo para asNumber, sobre términos sin Z)
-//---------------------------------------------
-
-Term Evaluator::eval(const Term& term, bool CBV) {
-    if (!CBV) return eval(term);
+Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
 
     if (std::holds_alternative<Number>(term.value)) return term;
     if (std::holds_alternative<Variable>(term.value)) return term;
 
     if (std::holds_alternative<Lambda>(term.value)) {
         auto& lam = std::get<Lambda>(term.value);
-        return makeLambda(lam.parameter, eval(*lam.body, CBV));
+        if (full) {
+            return makeLambda(lam.parameter, evalImpl(*lam.body, full, cbv));
+        }
+        return term;
     }
 
     if (std::holds_alternative<Application>(term.value)) {
         auto& app = std::get<Application>(term.value);
-        Term function = eval(*app.function, CBV);
-        Term argument = eval(*app.argument, CBV);
+        Term function = evalImpl(*app.function, full, cbv);
+
+        Term argument;
+        if (cbv) {
+            argument = evalImpl(*app.argument, full, cbv);
+        } else {
+            argument = *app.argument;
+        }
 
         if (std::holds_alternative<Lambda>(function.value)) {
             auto& lam = std::get<Lambda>(function.value);
             Term result = substitute(*lam.body, lam.parameter, argument);
-            return eval(result, CBV);
+            return evalImpl(result, full, cbv);
         }
         else if (std::holds_alternative<Number>(function.value)) {
             int n = std::get<Number>(function.value).value;
             Term church = churchOf(n);
             auto& lam = std::get<Lambda>(church.value);
             Term result = substitute(*lam.body, lam.parameter, argument);
-            return eval(result, CBV);
+            return evalImpl(result, full, cbv);
         }
 
         return makeApplication(function, argument);
@@ -348,14 +257,44 @@ Term Evaluator::eval(const Term& term, bool CBV) {
         auto it = environment.find(name);
         if (it == environment.end())
             throw std::runtime_error("macro no definida: $" + name);
-        return eval(it->second, CBV);
+        return evalImpl(it->second, full, cbv);
     }
 
     if (std::holds_alternative<IO>(term.value)) {
-        return eval(term);
+        auto& io = std::get<IO>(term.value);
+
+        if (io.function == "writeTerm")
+            return handle_write_term(io);
+        if (io.function == "writeInt")
+            return handle_write_int(io);
+        if (io.function == "writeMacro")
+            return handle_write_macro(io);
+        if (io.function == "writeChar")
+            return handle_write_char(io);
+
+        if (io.function == "readChar") 
+            return handle_read_char();
+        if (io.function == "readInt")
+            return handle_read_int();
+
+        throw std::runtime_error("IO desconocido: @" + io.function);
     }
 
-    throw std::runtime_error("eval(CBV): término no reconocido");
+    throw std::runtime_error("evalImpl: término no reconocido");
+}
+
+// Wrapper functions for different evaluation strategies
+Term Evaluator::normalize(const Term& term) {
+    return evalImpl(term, true, false);   
+}
+
+Term Evaluator::eval(const Term& term) {
+    return evalImpl(term, false, false); 
+}
+
+Term Evaluator::eval(const Term& term, bool CBV) {
+    if (!CBV) return eval(term);
+    return evalImpl(term, true, true); 
 }
 
 //---------------------------------------------
@@ -383,6 +322,5 @@ Term Evaluator::run(){
     if(!entry)
         throw std::runtime_error("No main definition found in the program.");
 
-    // normalize (CBN), no diverge con Z
     return normalize(entry->term);
 }

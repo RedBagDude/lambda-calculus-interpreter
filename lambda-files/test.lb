@@ -1,9 +1,14 @@
--
-$succ = Ln.Lf.Lx.f (n f x);
-$add = Lm.Ln.m $succ n;
-main = @writeInt($succ @readInt());
+$succ = Lx. y y;
+$h = 1;
+$o = 2;
+$l = 3;
+$a = 4;
 
--
+main = 
+    @writeChar(78)
+;
+
+/*
 
 $z = Lf.(Lx.f (x x))(Lx.f (x x));
 $succ = Ln.Lf.Lx.f (n f x);
@@ -16,3 +21,4 @@ $if = Lp.Lx.Ly.p x y;
 $fact = $z (Lf.Ln.$if ($isZero n) 1 ($mul n (f ($pred n))));
 
 main = @writeInt($fact 2);
+*/

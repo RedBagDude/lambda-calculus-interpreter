@@ -41,6 +41,9 @@ Term Parser::parseAtom() {
         return makeNumber(value);
     } else if (check(TokenType::MACRO)) {
         std::string name = advance().value;
+        if (name == current_definition_name) {
+            throw std::runtime_error("Macro self-reference is not allowed in pure lambda calculus: " + name);
+        }
         return makeMacro(name);
     } else if (check(TokenType::LPAREN)) {
         advance();
@@ -90,14 +93,13 @@ Term Parser::parseIO() {
 
 Definition Parser::parseDefinition() {
     try {
-        std::string name;
         bool is_macro = false;
 
         if (check(TokenType::MACRO)) {
             is_macro = true;
-            name = advance().value;
+            current_definition_name = advance().value;
         } 
-        else name = expect(TokenType::IDENTIFIER, "definition name").value;
+        else current_definition_name = expect(TokenType::IDENTIFIER, "definition name").value;
 
         expect(TokenType::ASSIGN, "assignment operator");
         Term term = parseTerm();
@@ -105,10 +107,10 @@ Definition Parser::parseDefinition() {
         
         current_definition++;
 
-        return makeDefinition(name, term, is_macro);
+        return makeDefinition(current_definition_name, term, is_macro);
 
     } catch (const std::exception& e) {
-        throw std::runtime_error("ParseDefinition: " + std::string(e.what()));
+        throw std::runtime_error(std::string(e.what()) + " in definition " + std::to_string(current_definition) + "\n");
     }
 }
 
