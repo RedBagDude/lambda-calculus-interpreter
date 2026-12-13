@@ -13,7 +13,8 @@ enum class TokenType {
     IO,
     SEMICOLON,
     NUMBER,
-    UNKNOWN
+    UNKNOWN,
+    COMMA
 };
 
 struct Token {
@@ -61,6 +62,9 @@ inline std::string tokentype_to_string(TokenType tt) {
 
     case TokenType::UNKNOWN:
         return "UNKNOWN";
+    
+    case TokenType::COMMA:
+        return "COMMA";
 
     }
     return "UNKNOWN";

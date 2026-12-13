@@ -29,7 +29,10 @@ struct Lambda {
 
 struct IO { 
     std::string function; 
-    std::shared_ptr<Term> argument; 
+    std::shared_ptr<Term> argument; //For a read-type IO function 
+                                    //this would be the continuation Term
+    std::shared_ptr<Term> continuation;
+    int args_num;
 };
 
 struct Term {
@@ -64,8 +67,9 @@ inline Term makeLambda(const std::string& parameter, Term body) {
     return Term{Lambda{parameter, std::make_shared<Term>(body)}};
 }
 
-inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument) {
-    return Term{IO{function, argument}};
+inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument, 
+    std::shared_ptr<Term> continuation,  int args_num) {
+    return Term{IO{function, argument, continuation, args_num}};
 }
 
 inline Definition makeDefinition(const std::string& name, Term term, bool isMacro) {

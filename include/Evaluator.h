@@ -32,13 +32,13 @@ private:
     Term eval(const Term& term, bool cbv);
 
     // Handles IO operations
-    Term handle_write_term(const IO& io);
-    Term handle_write_macro(const IO& io);
-    Term handle_write_int(const IO& io);
-    Term handle_write_char(const IO& io);
+    Term handle_write_term(const IO& io, bool full, bool cbv);
+    Term handle_write_macro(const IO& io, bool full, bool cbv);
+    Term handle_write_int(const IO& io, bool full, bool cbv);
+    Term handle_write_char(const IO& io, bool full, bool cbv);
     
-    Term handle_read_char();
-    Term handle_read_int();
+    Term handle_read_char(IO& io, bool full, bool cbv);
+    Term handle_read_int(IO& io, bool full, bool cbv);
 
 public:
     explicit Evaluator(const Program& prog, std::istream& in = std::cin);

@@ -1,0 +1,94 @@
+-- ============================================================
+-- Aventura de texto: "La habitación oscura"
+-- Usa CPS para secuenciar IOs y Church lists para el estado.
+-- ============================================================
+
+-- Combinador Z (recursión con CBN)
+$fix = Lf.(Lx.f (x x))(Lx.f (x x));
+
+-- Booleanos
+$true  = Lx.Ly.x;
+$false = Lx.Ly.y;
+$if    = Lp.Lx.Ly.p x y;
+
+-- Números
+$succ  = Ln.Lf.Lx.f (n f x);
+$zero  = Lf.Lx.x;
+$one   = Lf.Lx.f x;
+
+-- Predecesor y resta (antes de usarlos)
+$pred = Ln.Lf.Lx.n (Lg.Lh.h (g f)) (Lu.x) (Lu.u);
+$sub  = Lm.Ln.n $pred m;
+$isZero = Ln.n (Lx.$false) $true;
+$eq = Lm.Ln.$if ($isZero ($sub m n)) $true $false;
+
+-- Pares
+$pair  = Lx.Ly.Lf.f x y;
+$fst   = Lp.p $true;
+$snd   = Lp.p $false;
+
+-- Listas
+$nil   = Lf.Lx.x;
+$cons  = Lh.Lt.Lf.Lx.f h (t f x);
+$head  = Ll.l $true;
+$tail  = Ll.l $false;
+$isNil = Ll.l (Lh.Lt.$false) $true;
+
+-- Habitaciones
+$room0 = 0;
+$room1 = 1;
+$room2 = 2;
+
+-- Imprimir una cadena (CPS)
+$printString = $fix (Ln.Ls.Lk.
+    ($isNil s)
+        (k 0)
+        (@writeChar($head s,
+        Lz. n ($tail s) k)));
+
+-- Imprimir un número (CPS)
+$printInt = Ln.Lk.
+    @writeInt(n, Lz. k 0);
+
+-- Salto de línea (CPS)
+$printNewline = Lk.
+    @writeChar(10, Lz. k 0);
+
+-- Mensajes
+$msgRoom0 = $cons 69 ($cons 110 ($cons 116 ($cons 114 ($cons 97 ($cons 100 ($cons 97 ($cons 32 ($cons 110 ($cons 111 ($cons 114 ($cons 116 ($cons 101 ($cons 10 $nil))))))))))))));
+$msgRoom1 = $cons 80 ($cons 97 ($cons 115 ($cons 105 ($cons 108 ($cons 108 ($cons 111 ($cons 10 $nil))))))));
+$msgRoom2 = $cons 84 ($cons 101 ($cons 115 ($cons 111 ($cons 114 ($cons 111 ($cons 10 $nil)))))));
+
+-- Describir habitación (CPS)
+$describeRoom = Lroom.Lk.
+    ($eq room $room0)
+        ($printString $msgRoom0 k)
+    ($eq room $room1)
+        ($printString $msgRoom1 k)
+    ($printString $msgRoom2 k);
+
+-- Mover
+$moveNorth = Ls.Lk.
+    (k ($pair $room1 ($snd s)));
+$moveSouth = Ls.Lk.
+    (k ($pair $room0 ($snd s)));
+
+-- Procesar comando (CPS)
+$processCmd = Ls.Lc.Lk.
+    ($eq c 110)
+        ($moveNorth s k)
+    ($eq c 115)
+        ($moveSouth s k)
+    (k s);
+
+-- Bucle principal (CPS)
+$gameLoop = $fix (Ln.Ls.Lk.
+    $describeRoom ($fst s) (Lz.
+    @readChar(Lc.
+    $processCmd s c (Lnews.
+    ($eq c 113)
+        (Lk. k 0)
+        (Lk. n news k)))));
+
+-- main
+main = $gameLoop ($pair $room0 $nil) (Lx.x);

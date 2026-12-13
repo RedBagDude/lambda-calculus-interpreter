@@ -3,13 +3,12 @@
 /**
 TODO LIST
 
--fix the interpreter syntax
 -replace Call-By-Name for Call-By-Need
--Add continuations to IO
 -Imports
 -STD
 -REPL
 -File input
+-Better errors
 
 */
 
@@ -204,8 +203,20 @@ Term Evaluator::substitute(const Term& body, std::string param, const Term& repl
             auto newBody = substitute(*std::get<Lambda>(body.value).body, param, replace);
             return makeLambda(std::get<Lambda>(body.value).parameter, newBody);
         }
-    }
-    throw std::runtime_error("substitute: término no reconocido");
+    }else if (std::holds_alternative<IO>(body.value)){
+        // FIX: sustituir en el argumento y en la continuación del IO
+        const auto& io = std::get<IO>(body.value);
+        std::shared_ptr<Term> new_arg = io.argument
+            ? std::make_shared<Term>(substitute(*io.argument, param, replace))
+            : nullptr;
+        std::shared_ptr<Term> new_cont = io.continuation
+            ? std::make_shared<Term>(substitute(*io.continuation, param, replace))
+            : nullptr;
+        IO new_io = io;
+        new_io.argument = new_arg;
+        new_io.continuation = new_cont;
+        return Term{new_io};
+    } throw std::runtime_error("substitute: término no reconocido");
 }
 
 //---------------------------------------------
@@ -218,7 +229,7 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
     if (std::holds_alternative<Variable>(term.value)) return term;
 
     if (std::holds_alternative<Lambda>(term.value)) {
-        auto& lam = std::get<Lambda>(term.value);
+        const auto& lam = std::get<Lambda>(term.value);
         if (full) {
             return makeLambda(lam.parameter, evalImpl(*lam.body, full, cbv));
         }
@@ -226,7 +237,7 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
     }
 
     if (std::holds_alternative<Application>(term.value)) {
-        auto& app = std::get<Application>(term.value);
+        const auto& app = std::get<Application>(term.value);
         Term function = evalImpl(*app.function, full, cbv);
 
         Term argument;
@@ -261,21 +272,21 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
     }
 
     if (std::holds_alternative<IO>(term.value)) {
-        auto& io = std::get<IO>(term.value);
+        IO io = std::get<IO>(term.value);
 
         if (io.function == "writeTerm")
-            return handle_write_term(io);
+            return handle_write_term(io, full, cbv);
         if (io.function == "writeInt")
-            return handle_write_int(io);
+            return handle_write_int(io, full, cbv);
         if (io.function == "writeMacro")
-            return handle_write_macro(io);
+            return handle_write_macro(io, full, cbv);
         if (io.function == "writeChar")
-            return handle_write_char(io);
+            return handle_write_char(io, full, cbv);
 
         if (io.function == "readChar") 
-            return handle_read_char();
+            return handle_read_char(io, full, cbv);
         if (io.function == "readInt")
-            return handle_read_int();
+            return handle_read_int(io, full, cbv);
 
         throw std::runtime_error("IO desconocido: @" + io.function);
     }

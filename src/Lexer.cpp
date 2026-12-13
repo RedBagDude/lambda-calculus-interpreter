@@ -39,7 +39,6 @@ namespace Lexer {
 
             //Single line comments with --
             if ( position + 1 < input.length() && input[position] == '-' && input[position+1] == '-' ) {
-                position += 2;
                 while ( position < input.length() && input[position] != '\n' ) position++;
                 if(position < input.length()) position++;
             }
@@ -50,7 +49,7 @@ namespace Lexer {
             //Multiline comments with /**/
             if ( position + 1 < input.length() && input[position] == '/' && input[position+1] == '*' ) {
                 position += 2;
-                while ( position + 1 < input.length() && input[position] != '*' && input[position+1] != '/' ) position++;
+                while ( position + 1 < input.length() && !(input[position] == '*' && input[position+1] == '/') ) position++;
                 if(position + 1 < input.length()) position+=2;
             }
 
@@ -66,9 +65,23 @@ namespace Lexer {
              * Function for getting the next token in the input string
              */
 
+            //EOF
+            if(position >= input.length()) return Token(TokenType::END_OF_FILE, "");
+
+            //Ignore blank spaces
+            if(position < input.length() && std::isspace(static_cast<unsigned char>(input[position]))) {
+                position++;
+                return get_next_token(input, position);
+            }
+
             //Skip comments
-            auto skipped = skip_comment(input, position);
-            if(skipped.has_value()) return skipped.value();
+            while(true) {
+                auto skipped = skip_comment(input, position);
+                if(skipped.has_value()) return skipped.value();
+                
+                if (!(((input[position] == '-' && input[position+1] == '-') || (input[position] == '/' && input[position+1] == '*'))
+                    && position + 1 < input.length())) break;
+            }
 
             //Ignore blank spaces
             if(position < input.length() && std::isspace(static_cast<unsigned char>(input[position]))) {
@@ -114,6 +127,8 @@ namespace Lexer {
                     return Token(TokenType::ASSIGN);
                 case ';':
                     return Token(TokenType::SEMICOLON);
+                case ',':
+                    return Token(TokenType::COMMA);
                 default:
                     return Token(TokenType::UNKNOWN, std::string(1, input[position - 1]));   
             }

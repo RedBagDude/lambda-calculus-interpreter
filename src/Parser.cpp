@@ -80,15 +80,36 @@ Term Parser::parseTerm() {
 Term Parser::parseIO() {
     std::string functionName = expect(TokenType::IO, "IO function").value;
     std::shared_ptr<Term> argument;
+    std::shared_ptr<Term> continuation;
+    int args_num = 0;
 
     expect(TokenType::LPAREN, "opening parenthesis for IO argument");
 
-    if (!check(TokenType::RPAREN)) argument = std::make_shared<Term>(parseTerm());
-    else argument = nullptr; 
+    if(check(TokenType::COMMA)) 
+        throw std::runtime_error("Expected an argument, but got: COMMA");
+    
+    if(check(TokenType::RPAREN)) {
+        advance();
+        argument = nullptr;
+        continuation = nullptr;
+        return makeIO(functionName, argument, continuation, args_num);
+    }
+
+    argument = std::make_shared<Term>(parseTerm());
+
+    if(check(TokenType::COMMA)) advance();
+
+    if(check(TokenType::RPAREN)) {
+        advance();
+        continuation = nullptr;
+        return makeIO(functionName, argument, continuation, args_num);
+    }
+
+    continuation = std::make_shared<Term>(parseTerm());
 
     expect(TokenType::RPAREN, "closing parenthesis for IO argument");
 
-    return makeIO(functionName, argument);
+    return makeIO(functionName, argument, continuation, args_num);
 }
 
 Definition Parser::parseDefinition() {
@@ -110,7 +131,7 @@ Definition Parser::parseDefinition() {
         return makeDefinition(current_definition_name, term, is_macro);
 
     } catch (const std::exception& e) {
-        throw std::runtime_error(std::string(e.what()) + " in definition " + std::to_string(current_definition) + "\n");
+        throw std::runtime_error(std::string(e.what()) + "\n");
     }
 }
 

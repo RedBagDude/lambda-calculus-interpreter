@@ -1,65 +1,94 @@
 #include "../include/Evaluator.h"
 #include <limits>
+#include <utility>
 
-Term Evaluator::handle_write_term(const IO& io) {
+Term Evaluator::handle_write_term(const IO& io, bool full, bool cbv) {
     if (!io.argument) throw std::runtime_error("writeTerm requires an argument");
-    Term val = normalize(*io.argument);
-    std::cout << termToString(val) << "\n";
-    return val;
+    Term argument = normalize(*io.argument);
+    std::cout << termToString(argument);
+    
+    if (!io.continuation) return evalImpl(argument, full, cbv );
+    return evalImpl( makeApplication(*io.continuation, argument), full, cbv );
 }
 
-Term Evaluator::handle_write_macro(const IO& io){
+Term Evaluator::handle_write_macro(const IO& io, bool full, bool cbv){
     if (!io.argument) throw std::runtime_error("writeMacro requires an argument");
     
-    Term val = normalize(*io.argument);
-
-    if (std::holds_alternative<Macro>(io.argument->value)) {
-        std::cout << std::get<Macro>(io.argument->value).name;
-        return val;
-    }
+    Term argument = normalize(*io.argument);
 
     for (const auto& [name, term] : environment) {
-        if (alpha_eq(val, term)) {
-            std::cout << name << "\n";
-            return val;
+        if (alpha_eq(argument, term)) {
+            std::cout << name;
+
+            if (!io.continuation) return argument;
+            return evalImpl( makeApplication(*io.continuation, argument), full, cbv );
         }
     }
-    return val;
+    
+    throw std::runtime_error("writeMacro: no matching macro");
 }
-Term Evaluator::handle_write_int(const IO& io){
+
+Term Evaluator::handle_write_int(const IO& io, bool full, bool cbv){
     if (!io.argument) throw std::runtime_error("writeInt requires an argument");
-    Term val =  normalize(*io.argument);
-    if (auto n = asNumber(val)) std::cout << *n << "\n";
-    else throw std::runtime_error("writeInt: the argument is not a Church numeral");
-    
-    return val;
+    Term argument =  normalize(*io.argument);
+    if (auto io_number = asNumber(argument)){
+        std::cout << *io_number;
+
+        if (!io.continuation) return argument;
+        return evalImpl( makeApplication(*io.continuation, argument), full, cbv );
+    } 
+    throw std::runtime_error("writeInt: the argument is not a Church numeral");
 }
 
-Term Evaluator::handle_write_char(const IO& io){
+Term Evaluator::handle_write_char(const IO& io, bool full, bool cbv){
     if (!io.argument) throw std::runtime_error("writeChar requires an argument");
-    Term val =  normalize(*io.argument);
-    if (auto n = asNumber(val)) {
-        char c = static_cast<char>(*n);
-        std::cout << c << "\n";
+    Term argument =  normalize(*io.argument);
+    if (auto io_number = asNumber(argument)) {
+        char io_char = static_cast<char>(*io_number);
+        std::cout << io_char;
+
+        if (!io.continuation) return argument;
+        return evalImpl( makeApplication(*io.continuation, argument), full, cbv );
     }
-    else throw std::runtime_error("writeChar: the argument is not a Church numeral");
-    
-    return val;
+    throw std::runtime_error("writeChar: the argument is not a Church numeral");
 }
 
-Term Evaluator::handle_read_char(){
+Term Evaluator::handle_read_char(IO& io, bool full, bool cbv){
+
+    if(io.argument && io.continuation)
+        throw std::runtime_error("readChar can't behave 2 arguments");
+
+    //The "argument" here really should be the continuation
+    // so we swap them (check Parser::parseIO() for more info)
+    if (io.argument) std::swap(io.argument, io.continuation);
+
     char c;
     if (!(input >> c)) throw std::runtime_error("readChar: no input available");
     input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-    return makeNumber(static_cast<int>(c));
+    auto io_char = makeNumber(static_cast<int>(c));
+
+    if (!io.continuation) return io_char;
+    return evalImpl( makeApplication(*io.continuation, io_char), full, cbv );
 }
 
-Term Evaluator::handle_read_int(){
+Term Evaluator::handle_read_int(IO& io, bool full, bool cbv){
+
+    if(io.argument && io.continuation)
+        throw std::runtime_error("readInt can't behave 2 arguments");
+
+    //The "argument" here really should be the continuation
+    // so we swap them (check Parser::parseIO() for more info)
+    if (io.argument) std::swap(io.argument, io.continuation);
+
     std::string input_str;
     if (!(input >> input_str)) throw std::runtime_error("readInt: no input available");
     input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     try {
-        return makeNumber(std::stoi(input_str));
+        auto io_number = makeNumber(std::stoi(input_str));
+        
+        if (!io.continuation) return io_number;
+        return evalImpl( makeApplication(*io.continuation, io_number), full, cbv );
+
     } catch (const std::invalid_argument&) {
         throw std::runtime_error("readInt: invalid integer input");
     } catch (const std::out_of_range&) {
