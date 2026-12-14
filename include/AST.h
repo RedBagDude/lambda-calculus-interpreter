@@ -11,9 +11,8 @@ struct Term;
  * Declaration of the Structs of the AST
  */
 
-//struct Number { int value; };
-
-struct Variable { std::string name; };
+struct BoundVar { int index; };
+struct FreeVar { std::string name; };
 
 struct Macro { std::string name; };
 
@@ -22,10 +21,7 @@ struct Application {
     std::shared_ptr<Term> argument; 
 };
 
-struct Lambda { 
-    std::string parameter; 
-    std::shared_ptr<Term> body; 
-};
+struct Lambda { std::shared_ptr<Term> body;  };
 
 struct IO { 
     std::string function; 
@@ -34,7 +30,7 @@ struct IO {
 };
 
 struct Term {
-    std::variant<Variable, /*Number, */Macro, Application, Lambda, IO> value;
+    std::variant<BoundVar, FreeVar, Macro, Application, Lambda, IO> value;
 };
 
 struct Definition {
@@ -51,7 +47,15 @@ struct Program {
  * Constructors for the AST Structs
  */
 
-inline Term makeVariable(const std::string& name) { return Term{Variable{name}}; }
+inline Term makeBoundVar(int i) {
+    return Term{BoundVar{i}};
+}
+
+inline Term makeFreeVar(std::string name) {
+    return Term{FreeVar{std::move(name)}};
+}
+
+inline Term makeLambda(Term body) { return Term{Lambda{std::make_shared<Term>(std::move(body))}}; }
 
 inline Term makeMacro(const std::string& name) { return Term{Macro{name}}; }
 
@@ -59,19 +63,12 @@ inline Term makeApplication(Term function, Term argument) {
     return Term{Application{std::make_shared<Term>(function), std::make_shared<Term>(argument)}};
 }
 
-inline Term makeLambda(const std::string& parameter, Term body) {
-    return Term{Lambda{parameter, std::make_shared<Term>(body)}};
-}
-
 //Now makeNumber returns a Church numeral
-inline Term makeNumber(int n) { 
-    std::string f = "f_";
-    std::string x = "x_";
-    Term fv = makeVariable(f);
-    Term body = makeVariable(x);
+inline Term makeNumber(int n) {
+    Term body = makeBoundVar(0);                             
     for (int i = 0; i < n; ++i)
-        body = makeApplication(fv, body);
-    return makeLambda(f, makeLambda(x, body));
+        body = makeApplication(makeBoundVar(1), body);       
+    return makeLambda(makeLambda(body));                     
 }
 
 inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument, 
