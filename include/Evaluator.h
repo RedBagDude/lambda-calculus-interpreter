@@ -22,7 +22,6 @@ private:
     bool alpha_eq(const Term& first, const Term& second);
     bool alpha_eq(const Term& first, const Term& second, std::map<std::string, std::string>& env);
     Term substitute(const Term& body, std::string param, const Term& replace);
-    Term churchOf(int n);
     std::optional<int> asNumber(const Term& t);
 
     // Evaluates a term according to the specified strategy

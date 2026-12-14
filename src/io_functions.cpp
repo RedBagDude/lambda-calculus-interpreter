@@ -30,6 +30,7 @@ Term Evaluator::handle_write_macro(const IO& io, bool full, bool cbv){
 
 Term Evaluator::handle_write_int(const IO& io, bool full, bool cbv){
     if (!io.argument) throw std::runtime_error("writeInt requires an argument");
+
     Term argument =  normalize(*io.argument);
     if (auto io_number = asNumber(argument)){
         std::cout << *io_number;

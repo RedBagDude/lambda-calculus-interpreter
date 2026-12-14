@@ -11,7 +11,7 @@ struct Term;
  * Declaration of the Structs of the AST
  */
 
-struct Number { int value; };
+//struct Number { int value; };
 
 struct Variable { std::string name; };
 
@@ -29,14 +29,12 @@ struct Lambda {
 
 struct IO { 
     std::string function; 
-    std::shared_ptr<Term> argument; //For a read-type IO function 
-                                    //this would be the continuation Term
+    std::shared_ptr<Term> argument;
     std::shared_ptr<Term> continuation;
-    int args_num;
 };
 
 struct Term {
-    std::variant<Variable, Number, Macro, Application, Lambda, IO> value;
+    std::variant<Variable, /*Number, */Macro, Application, Lambda, IO> value;
 };
 
 struct Definition {
@@ -55,8 +53,6 @@ struct Program {
 
 inline Term makeVariable(const std::string& name) { return Term{Variable{name}}; }
 
-inline Term makeNumber(int value) { return Term{Number{value}}; }
-
 inline Term makeMacro(const std::string& name) { return Term{Macro{name}}; }
 
 inline Term makeApplication(Term function, Term argument) {
@@ -67,9 +63,20 @@ inline Term makeLambda(const std::string& parameter, Term body) {
     return Term{Lambda{parameter, std::make_shared<Term>(body)}};
 }
 
+//Now makeNumber returns a Church numeral
+inline Term makeNumber(int n) { 
+    std::string f = "f_";
+    std::string x = "x_";
+    Term fv = makeVariable(f);
+    Term body = makeVariable(x);
+    for (int i = 0; i < n; ++i)
+        body = makeApplication(fv, body);
+    return makeLambda(f, makeLambda(x, body));
+}
+
 inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument, 
-    std::shared_ptr<Term> continuation,  int args_num) {
-    return Term{IO{function, argument, continuation, args_num}};
+    std::shared_ptr<Term> continuation) {
+    return Term{IO{function, argument, continuation}};
 }
 
 inline Definition makeDefinition(const std::string& name, Term term, bool isMacro) {
@@ -83,8 +90,6 @@ inline std::string termToString(const Term& term) {
         using T = std::decay_t<decltype(value)>;
         if constexpr (std::is_same_v<T, Variable>) {
             return value.name;
-        } else if constexpr (std::is_same_v<T, Number>) {
-            return std::to_string(value.value);
         } else if constexpr (std::is_same_v<T, Macro>) {
             return "$" + value.name;
         } else if constexpr (std::is_same_v<T, Application>) {

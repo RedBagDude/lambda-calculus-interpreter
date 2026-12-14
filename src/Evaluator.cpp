@@ -10,6 +10,10 @@ TODO LIST
 -File input
 -Better errors
 
+
+Check
+-AST (árboles) + entornos (closures)
+-Índices de de Bruijn + let-binding (WADT)
 */
 
 
@@ -19,7 +23,6 @@ TODO LIST
 
 std::set<std::string> Evaluator::freeVars(const Term& term){
     if ( std::holds_alternative<Variable>(term.value)) return { std::get<Variable>(term.value).name };
-    else if ( std::holds_alternative<Number>(term.value)) return {};
     else if ( std::holds_alternative<Macro>(term.value)) return {};
     else if ( std::holds_alternative<Application>(term.value)){
         const auto& app = std::get<Application>(term.value);
@@ -62,20 +65,6 @@ bool Evaluator::alpha_eq(const Term& t1, const Term& t2, std::map<std::string, s
         auto it = env.find(x);
         if (it != env.end()) return it->second == y;
         return x == y;
-    }
-
-    // Number
-    if (std::holds_alternative<Number>(t1.value) &&
-        std::holds_alternative<Number>(t2.value)) {
-        return std::get<Number>(t1.value).value == std::get<Number>(t2.value).value;
-    }
-
-    //Number and Church numeral
-    if ( (std::holds_alternative<Number>(t1.value) && std::holds_alternative<Lambda>(t2.value)) ||
-         (std::holds_alternative<Lambda>(t1.value) && std::holds_alternative<Number>(t2.value)) ) {
-        auto n1 = std::holds_alternative<Number>(t1.value) ? std::get<Number>(t1.value).value : asNumber(t1).value_or(-1);
-        auto n2 = std::holds_alternative<Number>(t2.value) ? std::get<Number>(t2.value).value : asNumber(t2).value_or(-1);
-        return n1 == n2;
     }
 
     // Macro
@@ -127,24 +116,11 @@ bool Evaluator::alpha_eq(const Term& t1, const Term& t2) {
 }
 
 //---------------------------------------------
-// Number <-> Church encoding
+// Church encoding to number 
 //---------------------------------------------
-
-Term Evaluator::churchOf(int n) {
-    std::string f = "f_";
-    std::string x = "x_";
-    Term fv = makeVariable(f);
-    Term body = makeVariable(x);
-    for (int i = 0; i < n; ++i)
-        body = makeApplication(fv, body);
-    return makeLambda(f, makeLambda(x, body));
-}
 
 std::optional<int> Evaluator::asNumber(const Term& t) {
     Term normalized = eval(t, true);
-
-    if (std::holds_alternative<Number>(normalized.value))
-        return std::get<Number>(normalized.value).value;
 
     if (!std::holds_alternative<Lambda>(normalized.value)) return std::nullopt;
     auto& lam_f = std::get<Lambda>(normalized.value);
@@ -180,7 +156,7 @@ Term Evaluator::substitute(const Term& body, std::string param, const Term& repl
         if (std::get<Variable>(body.value).name == param) return replace;
         else return body;
     }
-    else if (std::holds_alternative<Number>(body.value) || std::holds_alternative<Macro>(body.value)) return body;
+    else if (std::holds_alternative<Macro>(body.value)) return body;
     else if (std::holds_alternative<Application>(body.value)){
         auto function = substitute(*std::get<Application>(body.value).function, param, replace);
         auto argument = substitute(*std::get<Application>(body.value).argument, param, replace);
@@ -225,7 +201,6 @@ Term Evaluator::substitute(const Term& body, std::string param, const Term& repl
 
 Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
 
-    if (std::holds_alternative<Number>(term.value)) return term;
     if (std::holds_alternative<Variable>(term.value)) return term;
 
     if (std::holds_alternative<Lambda>(term.value)) {
@@ -238,7 +213,7 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
 
     if (std::holds_alternative<Application>(term.value)) {
         const auto& app = std::get<Application>(term.value);
-        Term function = evalImpl(*app.function, full, cbv);
+        Term function = evalImpl(*app.function, false, cbv);
 
         Term argument;
         if (cbv) {
@@ -252,14 +227,6 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
             Term result = substitute(*lam.body, lam.parameter, argument);
             return evalImpl(result, full, cbv);
         }
-        else if (std::holds_alternative<Number>(function.value)) {
-            int n = std::get<Number>(function.value).value;
-            Term church = churchOf(n);
-            auto& lam = std::get<Lambda>(church.value);
-            Term result = substitute(*lam.body, lam.parameter, argument);
-            return evalImpl(result, full, cbv);
-        }
-
         return makeApplication(function, argument);
     }
 

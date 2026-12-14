@@ -81,7 +81,6 @@ Term Parser::parseIO() {
     std::string functionName = expect(TokenType::IO, "IO function").value;
     std::shared_ptr<Term> argument;
     std::shared_ptr<Term> continuation;
-    int args_num = 0;
 
     expect(TokenType::LPAREN, "opening parenthesis for IO argument");
 
@@ -92,7 +91,7 @@ Term Parser::parseIO() {
         advance();
         argument = nullptr;
         continuation = nullptr;
-        return makeIO(functionName, argument, continuation, args_num);
+        return makeIO(functionName, argument, continuation);
     }
 
     argument = std::make_shared<Term>(parseTerm());
@@ -102,14 +101,14 @@ Term Parser::parseIO() {
     if(check(TokenType::RPAREN)) {
         advance();
         continuation = nullptr;
-        return makeIO(functionName, argument, continuation, args_num);
+        return makeIO(functionName, argument, continuation);
     }
 
     continuation = std::make_shared<Term>(parseTerm());
 
     expect(TokenType::RPAREN, "closing parenthesis for IO argument");
 
-    return makeIO(functionName, argument, continuation, args_num);
+    return makeIO(functionName, argument, continuation);
 }
 
 Definition Parser::parseDefinition() {
