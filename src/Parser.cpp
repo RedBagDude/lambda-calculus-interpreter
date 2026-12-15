@@ -35,7 +35,15 @@ bool Parser::startsAtom() const {
 Term Parser::parseAtom() {
     if (check(TokenType::IDENTIFIER)) {
         std::string name = advance().value;
-        return makeVariable(name);
+        // Finds the nearest bounded binder
+        for (int i = (int)binders.size() - 1; i >= 0; --i) {
+            if (binders[i] == name) {
+                return makeBoundVar((int)binders.size() - 1 - i);
+            }
+        }
+        // If it's not bounded the it's a free var
+        return makeFreeVar(name);
+    }
     } else if (check(TokenType::NUMBER)) {
         int value = std::stoi(advance().value);
         return makeNumber(value);
@@ -65,11 +73,13 @@ Term Parser::parseApplication() {
 }
 
 Term Parser::parseLambda() {
-    expect(TokenType::LAMBDA, "lambda symbol");
-    std::string parameter = expect(TokenType::IDENTIFIER, "parameter name").value;
-    expect(TokenType::DOT, "dot after parameter");
+    expect(TokenType::LAMBDA, "lambda");
+    std::string parameter = expect(TokenType::IDENTIFIER, "identifier").value;
+    expect(TokenType::DOT, "dot");
+    binders.push_back(parameter);
     Term body = parseTerm();
-    return makeLambda(parameter, body);
+    binders.pop_back();
+    return makeLambda(body); 
 }
 
 Term Parser::parseTerm() {
@@ -136,6 +146,8 @@ Definition Parser::parseDefinition() {
 
 Program Parser::parseProgram() {
     Program program;
+    binders.clear();
+
     while (!check(TokenType::END_OF_FILE)) {
         program.definitions.push_back(parseDefinition());
     }

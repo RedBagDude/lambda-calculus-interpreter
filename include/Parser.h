@@ -11,6 +11,7 @@
 class Parser {
 private:
     std::vector<Token> tokens;
+    std::vector<std::string> binders;
     size_t current;
     size_t current_definition;
     std::string current_definition_name;

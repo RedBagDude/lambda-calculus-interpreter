@@ -8,111 +8,53 @@ TODO LIST
 -STD
 -REPL
 -File input
--Better errors
+-Better error handling
+-de bruijn indexes
 
-
-Check
--AST (árboles) + entornos (closures)
--Índices de de Bruijn + let-binding (WADT)
 */
 
 
 //---------------------------------------------
 // Helper functions
 //---------------------------------------------
-
-std::set<std::string> Evaluator::freeVars(const Term& term){
-    if ( std::holds_alternative<Variable>(term.value)) return { std::get<Variable>(term.value).name };
-    else if ( std::holds_alternative<Macro>(term.value)) return {};
-    else if ( std::holds_alternative<Application>(term.value)){
-        const auto& app = std::get<Application>(term.value);
-        auto left = freeVars(*app.function);
-        auto right = freeVars(*app.argument);
-        left.insert(right.begin(), right.end());
-        return left;
+Term Evaluator::open(const Term& t, int k, const Term& u) {
+    if (std::holds_alternative<BoundVar>(t.value)) {
+        int i = std::get<BoundVar>(t.value).index;
+        return (i == k) ? u : t;
     }
-    else if ( std::holds_alternative<Lambda>(term.value)){
-        const auto& lam = std::get<Lambda>(term.value);
-        auto body = freeVars(*lam.body);
-        body.erase(lam.parameter);
-        return body;
+    if (std::holds_alternative<FreeVar>(t.value)) return t;
+    if (std::holds_alternative<Macro>(t.value))   return t;
+    if (std::holds_alternative<Application>(t.value)) {
+        auto& app = std::get<Application>(t.value);
+        return makeApplication(open(*app.function, k, u), open(*app.argument, k, u));
     }
-    else{
-        const auto& io = std::get<IO>(term.value);
-        if(io.argument)return freeVars(*io.argument);
-        else return {};
+    if (std::holds_alternative<Lambda>(t.value)) {
+        return makeLambda(open(*std::get<Lambda>(t.value).body, k + 1, u));
     }
+    if (std::holds_alternative<IO>(t.value)) {
+        auto& io = std::get<IO>(t.value);
+        IO new_io = io;
+        if (io.argument)     new_io.argument     = std::make_shared<Term>(open(*io.argument, k, u));
+        if (io.continuation) new_io.continuation = std::make_shared<Term>(open(*io.continuation, k, u));
+        return Term{new_io};
+    }
+    return t;
 }
 
-std::string Evaluator::fresh_name(const std::string& base, const std::set<std::string>& used) {
-    std::string candidate = base + "_";
-    while (used.count(candidate)) {
-        candidate += "_";
+Term Evaluator::subst_fvar(const Term& t, const std::string& x, const Term& u) {
+    if (std::holds_alternative<BoundVar>(t.value)) return t;
+    if (std::holds_alternative<FreeVar>(t.value)) {
+        return std::get<FreeVar>(t.value).name == x ? u : t;
     }
-    return candidate;
-}
-
-bool Evaluator::alpha_eq(const Term& t1, const Term& t2, std::map<std::string, std::string>& env) {
-    /**
-     * Verifies if two terms are alpha-equivalent
-     */
-
-    // Variable
-    if (std::holds_alternative<Variable>(t1.value) &&
-        std::holds_alternative<Variable>(t2.value)) {
-        const auto& x = std::get<Variable>(t1.value).name;
-        const auto& y = std::get<Variable>(t2.value).name;
-        auto it = env.find(x);
-        if (it != env.end()) return it->second == y;
-        return x == y;
+    if (std::holds_alternative<Macro>(t.value)) return t;
+    if (std::holds_alternative<Application>(t.value)) {
+        auto& app = std::get<Application>(t.value);
+        return makeApplication(subst_fvar(*app.function, x, u), subst_fvar(*app.argument, x, u));
     }
-
-    // Macro
-    if (std::holds_alternative<Macro>(t1.value) &&
-        std::holds_alternative<Macro>(t2.value)) {
-        return std::get<Macro>(t1.value).name == std::get<Macro>(t2.value).name;
-    }
-
-    // Application
-    if (std::holds_alternative<Application>(t1.value) &&
-        std::holds_alternative<Application>(t2.value)) {
-        const auto& a1 = std::get<Application>(t1.value);
-        const auto& a2 = std::get<Application>(t2.value);
-        return alpha_eq(*a1.function, *a2.function, env) &&
-               alpha_eq(*a1.argument, *a2.argument, env);
-    }
-
-    // Lambda
-    if (std::holds_alternative<Lambda>(t1.value) &&
-        std::holds_alternative<Lambda>(t2.value)) {
-        const auto& l1 = std::get<Lambda>(t1.value);
-        const auto& l2 = std::get<Lambda>(t2.value);
-
-        // Save the current mapping for l1.parameter if it exists
-        auto it = env.find(l1.parameter);
-        bool had_previous = (it != env.end());
-        std::string previous = had_previous ? it->second : "";
-
-        env[l1.parameter] = l2.parameter;
-        bool result = alpha_eq(*l1.body, *l2.body, env);
-
-        // Restore the previous mapping if it existed, or remove it if it didn't
-        if (had_previous) env[l1.parameter] = previous;
-        else env.erase(l1.parameter);
-
-        return result;
-    }
-
-    
-    return false;
-}
-
-bool Evaluator::alpha_eq(const Term& t1, const Term& t2) {
-    /**
-     * Wrapper for alpha_eq with an empty environment
-     */
-    std::map<std::string, std::string> env;
-    return alpha_eq(t1, t2, env);
+    if (std::holds_alternative<Lambda>(t.value))
+        return makeLambda(subst_fvar(*std::get<Lambda>(t.value).body, x, u));
+    if (std::holds_alternative<IO>(t.value)) { /* igual, sin shift */ }
+    return t;
 }
 
 //---------------------------------------------
@@ -120,79 +62,28 @@ bool Evaluator::alpha_eq(const Term& t1, const Term& t2) {
 //---------------------------------------------
 
 std::optional<int> Evaluator::asNumber(const Term& t) {
-    Term normalized = eval(t, true);
-
+    Term normalized = evalImpl(t, true, true);
+    
     if (!std::holds_alternative<Lambda>(normalized.value)) return std::nullopt;
     auto& lam_f = std::get<Lambda>(normalized.value);
     if (!std::holds_alternative<Lambda>(lam_f.body->value)) return std::nullopt;
-    auto& lam_x = std::get<Lambda>(lam_f.body->value);
+    auto& lam_x = std::get<Lambda>(*lam_f.body);
 
-    std::string f_name = lam_f.parameter;
-    std::string x_name = lam_x.parameter;
-
-    std::shared_ptr<Term> cur = lam_x.body;
+    const Term* cur = lam_x.body.get();
     int count = 0;
     while (true) {
-        Term node = *cur;
-        if (std::holds_alternative<Variable>(node.value)) {
-            auto& v = std::get<Variable>(node.value);
-            return v.name == x_name ? std::optional<int>(count) : std::nullopt;
+        if (std::holds_alternative<BoundVar>(cur->value)) {
+            return std::get<BoundVar>(cur->value).index == 0
+                ? std::optional<int>(count)
+                : std::nullopt;
         }
-        if (!std::holds_alternative<Application>(node.value)) return std::nullopt;
-        auto& app = std::get<Application>(node.value);
-        if (!std::holds_alternative<Variable>(app.function->value)) return std::nullopt;
-        if (std::get<Variable>(app.function->value).name != f_name) return std::nullopt;
+        if (!std::holds_alternative<Application>(cur->value)) return std::nullopt;
+        auto& app = std::get<Application>(cur->value);
+        if (!std::holds_alternative<BoundVar>(app.function->value)) return std::nullopt;
+        if (std::get<BoundVar>(app.function->value).index != 1) return std::nullopt;
         ++count;
-        cur = app.argument;
+        cur = app.argument.get();
     }
-}
-
-//---------------------------------------------
-// Substitution
-//---------------------------------------------
-
-Term Evaluator::substitute(const Term& body, std::string param, const Term& replace){
-    if (std::holds_alternative<Variable>(body.value)){
-        if (std::get<Variable>(body.value).name == param) return replace;
-        else return body;
-    }
-    else if (std::holds_alternative<Macro>(body.value)) return body;
-    else if (std::holds_alternative<Application>(body.value)){
-        auto function = substitute(*std::get<Application>(body.value).function, param, replace);
-        auto argument = substitute(*std::get<Application>(body.value).argument, param, replace);
-        return makeApplication(function, argument);
-    }
-    else if (std::holds_alternative<Lambda>(body.value)){
-        std::set<std::string> fv_repl = freeVars(replace);
-        if (std::get<Lambda>(body.value).parameter == param) return body;
-        else if (fv_repl.empty()) {
-            auto newBody = substitute(*std::get<Lambda>(body.value).body, param, replace);
-            return makeLambda(std::get<Lambda>(body.value).parameter, newBody);
-        }
-        else if (fv_repl.count(std::get<Lambda>(body.value).parameter) > 0){
-            std::set<std::string> fv_body = freeVars(*std::get<Lambda>(body.value).body);
-            fv_body.insert(fv_repl.begin(), fv_repl.end());
-            std::string newParam = fresh_name(std::get<Lambda>(body.value).parameter, fv_body);
-            auto newBody = substitute(*std::get<Lambda>(body.value).body, std::get<Lambda>(body.value).parameter, makeVariable(newParam));
-            return makeLambda(newParam, substitute(newBody, param, replace));
-        }else{
-            auto newBody = substitute(*std::get<Lambda>(body.value).body, param, replace);
-            return makeLambda(std::get<Lambda>(body.value).parameter, newBody);
-        }
-    }else if (std::holds_alternative<IO>(body.value)){
-        // FIX: sustituir en el argumento y en la continuación del IO
-        const auto& io = std::get<IO>(body.value);
-        std::shared_ptr<Term> new_arg = io.argument
-            ? std::make_shared<Term>(substitute(*io.argument, param, replace))
-            : nullptr;
-        std::shared_ptr<Term> new_cont = io.continuation
-            ? std::make_shared<Term>(substitute(*io.continuation, param, replace))
-            : nullptr;
-        IO new_io = io;
-        new_io.argument = new_arg;
-        new_io.continuation = new_cont;
-        return Term{new_io};
-    } throw std::runtime_error("substitute: término no reconocido");
 }
 
 //---------------------------------------------
@@ -224,7 +115,7 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
 
         if (std::holds_alternative<Lambda>(function.value)) {
             auto& lam = std::get<Lambda>(function.value);
-            Term result = substitute(*lam.body, lam.parameter, argument);
+            Term result = open(*lam.body, 0, argument);
             return evalImpl(result, full, cbv);
         }
         return makeApplication(function, argument);

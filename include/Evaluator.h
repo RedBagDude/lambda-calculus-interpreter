@@ -17,11 +17,8 @@ private:
     std::istream& input;
 
     // Utility functions
-    std::set<std::string> freeVars(const Term& term);
-    std::string fresh_name(const std::string& base, const std::set<std::string>& used);
-    bool alpha_eq(const Term& first, const Term& second);
-    bool alpha_eq(const Term& first, const Term& second, std::map<std::string, std::string>& env);
-    Term substitute(const Term& body, std::string param, const Term& replace);
+    Term open(const Term& t, int k, const Term& u);
+    Term subst_fvar(const Term& t, const std::string& x, const Term& u);
     std::optional<int> asNumber(const Term& t);
 
     // Evaluates a term according to the specified strategy

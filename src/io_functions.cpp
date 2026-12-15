@@ -17,7 +17,7 @@ Term Evaluator::handle_write_macro(const IO& io, bool full, bool cbv){
     Term argument = normalize(*io.argument);
 
     for (const auto& [name, term] : environment) {
-        if (alpha_eq(argument, term)) {
+        if (argument == term) {
             std::cout << name;
 
             if (!io.continuation) return argument;
