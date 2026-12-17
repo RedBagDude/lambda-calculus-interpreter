@@ -1,139 +1,140 @@
-#include "../include/Token.h"
+#include "../include/AST.h"
 #include "../include/Lexer.h"
 #include "../include/Parser.h"
-#include "../include/AST.h"
+
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
-#include <variant>
 
-int g_ok = 0, g_fail = 0;
+namespace {
 
-void ok(const std::string& name) {
-    ++g_ok;
-    std::cout << "OK   [" << name << "]\n";
-}
+int failures = 0;
 
-void fail(const std::string& name, const std::string& detail) {
-    ++g_fail;
-    std::cerr << "FAIL [" << name << "]: " << detail << "\n";
-}
-
-// Convierte un Term a string (definida aquí porque AST.h no la tiene)
-std::string termToString(const Term& t) {
-    return std::visit([](auto&& n) -> std::string {
-        using T = std::decay_t<decltype(n)>;
-
-        if constexpr (std::is_same_v<T, Variable>) {
-            return n.name;
-        }
-        else if constexpr (std::is_same_v<T, Number>) {
-            return std::to_string(n.value);
-        }
-        else if constexpr (std::is_same_v<T, Macro>) {
-            return "$" + n.name;
-        }
-        else if constexpr (std::is_same_v<T, Application>) {
-            return "(" + termToString(*n.function) + " " + termToString(*n.argument) + ")";
-        }
-        else if constexpr (std::is_same_v<T, Lambda>) {
-            return "L" + n.parameter + "." + termToString(*n.body);
-        }
-        else { // IO
-            std::string out = "@" + n.function + "(";
-            if (n.argument) out += termToString(*n.argument);
-            return out + ")";
-        }
-    }, t.value);
-}
-
-void expect_parse(const std::string& input,
-                  const std::vector<std::string>& expected_terms,
-                  const std::string& name) {
-    auto tokens = Lexer::tokenize(input);
-    Parser p(tokens);
-
-    Program prog;
-    try {
-        prog = p.parseProgram();
-    } catch (const std::exception& e) {
-        fail(name + ": excepción", e.what());
+void check(bool condition, const std::string& name, const std::string& detail = {}) {
+    if (condition) {
+        std::cout << "PASS [" << name << "]\n";
         return;
     }
-
-    if (prog.definitions.size() != expected_terms.size()) {
-        fail(name + ": tamaño",
-             "esperaba " + std::to_string(expected_terms.size())
-             + " definiciones, obtuve " + std::to_string(prog.definitions.size()));
-        return;
-    }
-
-    for (std::size_t i = 0; i < expected_terms.size(); ++i) {
-        std::string got = termToString(prog.definitions[i].term);
-        if (got != expected_terms[i]) {
-            fail(name + ": def " + std::to_string(i),
-                 "esperaba '" + expected_terms[i] + "', obtuve '" + got + "'");
-            return;
-        }
-    }
-    ok(name);
+    ++failures;
+    std::cerr << "FAIL [" << name << "]";
+    if (!detail.empty()) std::cerr << ": " << detail;
+    std::cerr << '\n';
 }
 
-void expect_parse_error(const std::string& input, const std::string& name) {
-    auto tokens = Lexer::tokenize(input);
-    Parser p(tokens);
-    try {
-        p.parseProgram();
-        fail(name, "esperaba excepción, no lanzó");
-    } catch (const std::exception&) {
-        ok(name);
+Program parse(const std::string& source) {
+    return Parser(Lexer::tokenize(source)).parseProgram();
+}
+
+bool is_church_numeral(const Term& term, int expected) {
+    const auto* outer = std::get_if<Lambda>(&term.value);
+    if (!outer || !outer->body) return false;
+    const auto* inner = std::get_if<Lambda>(&outer->body->value);
+    if (!inner || !inner->body) return false;
+
+    const Term* current = inner->body.get();
+    for (int i = 0; i < expected; ++i) {
+        const auto* application = std::get_if<Application>(&current->value);
+        if (!application || !application->function || !application->argument) return false;
+        const auto* function = std::get_if<BoundVar>(&application->function->value);
+        if (!function || function->index != 1) return false;
+        current = application->argument.get();
     }
+    const auto* zero = std::get_if<BoundVar>(&current->value);
+    return zero && zero->index == 0;
+}
+
+bool throws_with(const std::string& source, const std::vector<std::string>& fragments) {
+    try {
+        parse(source);
+    } catch (const std::exception& error) {
+        const std::string message = error.what();
+        for (const std::string& fragment : fragments) {
+            if (message.find(fragment) == std::string::npos) return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 }
 
 int main() {
-    std::cout << "\n=== Átomos ===\n";
-    expect_parse("main = x;",        {"x"},       "variable");
-    expect_parse("main = 42;",       {"42"},      "número");
-    expect_parse("main = $foo;",     {"$foo"},    "macro");
-    expect_parse("main = (x);",      {"x"},       "paréntesis");
+    std::cout << "\n=== Términos y precedencia ===\n";
+    check(termToString(parse("main = x;").definitions[0].term) == "x", "variable libre");
+    check(termToString(parse("main = $identity;").definitions[0].term) == "$identity",
+          "referencia a macro");
+    check(termToString(parse("main = (x);").definitions[0].term) == "x",
+          "paréntesis redundantes");
+    check(termToString(parse("main = f x;").definitions[0].term) == "(f x)",
+          "aplicación");
+    check(termToString(parse("main = f x y;").definitions[0].term) == "((f x) y)",
+          "aplicación asociativa por la izquierda");
+    check(termToString(parse("main = f (x y);").definitions[0].term) == "(f (x y))",
+          "aplicación parentizada");
+    check(termToString(parse("main = Lx.Ly.x;").definitions[0].term) == "Lx.Ly.x",
+          "índices de De Bruijn en lambdas anidadas");
 
-    std::cout << "\n=== Aplicación ===\n";
-    expect_parse("main = f x;",      {"(f x)"},          "app simple");
-    expect_parse("main = f x y;",    {"((f x) y)"},      "app asociativa izquierda");
-    expect_parse("main = f (x y);",  {"(f (x y))"},      "app asociativa derecha");
-    expect_parse("main = (f x) y;",  {"((f x) y)"},      "paréntesis en app");
+    std::cout << "\n=== Numerales Church ===\n";
+    const Program numeric_program = parse("zero = 0; one = 1; two = 2; main = 42;");
+    check(numeric_program.definitions.size() == 4, "definiciones numéricas");
+    check(is_church_numeral(numeric_program.definitions[0].term, 0), "0 se convierte a numeral Church");
+    check(is_church_numeral(numeric_program.definitions[1].term, 1), "1 se convierte a numeral Church");
+    check(is_church_numeral(numeric_program.definitions[2].term, 2), "2 se convierte a numeral Church");
+    check(is_church_numeral(numeric_program.definitions[3].term, 42), "numeral Church de varios dígitos");
 
-    std::cout << "\n=== Lambda ===\n";
-    expect_parse("main = Lx.x;",         {"Lx.x"},         "lambda identidad");
-    expect_parse("main = Lx.f x;",       {"Lx.(f x)"},     "lambda cuerpo app");
-    expect_parse("main = Lx.Ly.x;",      {"Lx.Ly.x"},      "lambda anidada");
-    expect_parse("main = Lx.f (g x);",   {"Lx.(f (g x))"}, "lambda con paréntesis");
-    expect_parse("main = (Lx.x) y;",     {"(Lx.x y)"},     "lambda aplicada");
+    std::cout << "\n=== Definiciones y ubicaciones ===\n";
+    const Program definitions = parse("$identity = Lx.x;\nmain = $identity;");
+    check(definitions.definitions.size() == 2, "macro y definición ejecutable");
+    check(definitions.definitions[0].isMacro && definitions.definitions[0].name == "identity",
+          "metadatos de macro");
+    check(!definitions.definitions[1].isMacro && definitions.definitions[1].name == "main",
+          "metadatos de definición ejecutable");
+    check(definitions.definitions[1].location.line == 2
+          && definitions.definitions[1].location.column == 1
+          && definitions.definitions[1].location.definition_name == "main",
+          "ubicación de definición");
+    check(termToString(parse("main = Lfoo.foo;").definitions[0].term) == "Lx.x",
+          "parámetro ligado");
 
-    std::cout << "\n=== IO ===\n";
-    expect_parse("main = @input();",       {"@input()"},           "IO sin args");
-    expect_parse("main = @writeln(42);",   {"@writeln(42)"},        "IO con número");
-    expect_parse("main = @writeln(x);",    {"@writeln(x)"},         "IO con variable");
-    expect_parse("main = @writeln(Lx.x);", {"@writeln(Lx.x)"},      "IO con lambda");
-    expect_parse("main = @writeln(f x);",  {"@writeln((f x))"},     "IO con app");
+    std::cout << "\n=== Operaciones IO ===\n";
+    const Program io_program = parse(
+        "main = @readFile(\"ab\", Lbytes.bytes);"
+        "write = @writeFile(\"out.bin\", values, Lwritten.written);"
+        "input = @readChar();");
+    const auto& read = std::get<IO>(io_program.definitions[0].term.value);
+    const auto& write = std::get<IO>(io_program.definitions[1].term.value);
+    const auto& input = std::get<IO>(io_program.definitions[2].term.value);
+    check(read.function == "readFile" && read.argument && read.continuation
+          && !read.third_argument, "readFile con continuación");
+    check(*read.argument == makeChurchList({static_cast<int>('a'), static_cast<int>('b')}),
+          "ruta string convertida a lista de bytes");
+    check(write.function == "writeFile" && write.argument && write.continuation
+          && write.third_argument, "writeFile conserva sus tres argumentos");
+    check(input.function == "readChar" && !input.argument && !input.continuation,
+          "IO sin argumentos");
 
-    std::cout << "\n=== Definiciones ===\n";
-    expect_parse("main = 42;",           {"42"},     "definición simple");
-    expect_parse("$succ = Ln.n;",        {"Ln.n"},   "definición macro");
-    expect_parse("main = 1; $foo = 2;",  {"1", "2"}, "dos definiciones");
-    expect_parse("$a = 1; $b = 2; main = 3;", {"1", "2", "3"}, "tres definiciones");
+    std::cout << "\n=== Errores de sintaxis contextualizados ===\n";
+    check(throws_with("main = ;", {"definition 'main'", "line 1, column 8",
+                                   "expected an expression"}),
+          "error informa definición, ubicación y explicación");
+    check(throws_with("\nmain = f (x;", {"definition 'main'", "line 2"}),
+          "error en paréntesis sin cerrar");
+    check(throws_with("main = \"not a path\";", {"definition 'main'",
+                                                  "only valid as the path argument"}),
+          "string fuera del argumento de ruta");
+    check(throws_with("main = @readFile(path, , callback);", {"definition 'main'",
+                                                               "expected an expression"}),
+          "argumento IO vacío");
+    check(throws_with("main = @readFile(path, a, b, c);", {"definition 'main'",
+                                                           "at most three arguments"}),
+          "límite de argumentos IO");
+    check(throws_with("main = $main;", {"definition 'main'", "refers to itself"}),
+          "macro autorreferente rechazada");
+    check(throws_with("main = 999999999999999999999999;", {"definition 'main'",
+                                                            "outside the supported range"}),
+          "literal entero fuera de rango");
 
-    std::cout << "\n=== Errores ===\n";
-    expect_parse_error("main = ;",          "falta término");
-    expect_parse_error("main = f (x;",      "paréntesis sin cerrar");
-    expect_parse_error("main = @input;",    "IO sin paréntesis");
-    expect_parse_error("= x;",              "falta nombre");
-    expect_parse_error("main x;",           "falta =");
-    expect_parse_error("main = x",          "falta ;");
-    expect_parse_error("main = ?;",         "carácter inválido");
-
-    std::cout << "\n=========================\n";
-    std::cout << "Pasados: " << g_ok << "\n";
-    std::cout << "Fallados: " << g_fail << "\n";
-    return g_fail > 0 ? 1 : 0;
+    std::cout << "\nFallos: " << failures << '\n';
+    return failures == 0 ? 0 : 1;
 }

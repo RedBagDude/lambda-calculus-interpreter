@@ -163,6 +163,23 @@ bool fibonacciMatches(int input, const std::string& expected) {
     return false;
 }
 
+Term evaluateWithInput(const std::string& expression, const std::string& input) {
+    const std::string source = "main = " + expression + ";\n";
+    Parser parser(Lexer::tokenize(source));
+    Program program = parser.parseProgram();
+    std::istringstream input_stream(input);
+    Evaluator evaluator(program, input_stream);
+    return evaluator.run();
+}
+
+bool readCharReturnsChurchNumeral() {
+    return evaluateWithInput("@readChar(Lch.ch)", "A\n") == makeNumber(65);
+}
+
+bool readIntReturnsChurchNumeral() {
+    return evaluateWithInput("@readInt(Lvalue.value)", "42\n") == makeNumber(42);
+}
+
 }
 
 int main() {
@@ -192,6 +209,8 @@ int main() {
     const bool fibonacci15 = fibonacciMatches(15, "610");
     const bool fibonacci16 = fibonacciMatches(16, "987");
     const bool fibonacci17 = fibonacciMatches(17, "1597");
+    const bool read_char = readCharReturnsChurchNumeral();
+    const bool read_int = readIntReturnsChurchNumeral();
     bool write_int_rejects_extra_lambda = false;
     try {
         evaluate("Lx.Ly.Lz.z", "writeInt");
@@ -206,6 +225,7 @@ int main() {
         && write_int_accepts_one && shares_argument && keeps_unused_argument_lazy
         && writes_normal_form_once && destroys_deep_terms
         && fibonacci15 && fibonacci16 && fibonacci17
+        && read_char && read_int
         && write_int_rejects_extra_lambda
         ? 0
         : 1;

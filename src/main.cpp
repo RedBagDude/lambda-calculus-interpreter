@@ -4,6 +4,7 @@
 #include "../include/Parser.h"
 #include "../include/Evaluator.h"
 #include "../include/AST.h"
+#include "../include/preprocessor.h"
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -25,9 +26,17 @@ int main(int argc, char** argv) {
     buf << file.rdbuf();
     std::string src = buf.str();
 
+    std::vector<SourceLocation> source_lines;
+    try {
+        src = preprocessor().process(src, argv[1], &source_lines);
+    } catch (const std::exception& e) {
+        std::cerr << "Preprocessor error: " << e.what() << "\n";
+        return 1;
+    }
+
     std::vector<Token> tokens;
     try {
-        tokens = Lexer::tokenize(src);
+        tokens = Lexer::tokenize(src, source_lines);
     } catch (const std::exception& e) {
         std::cerr << "Lexical error: " << e.what() << "\n";
         return 1;
@@ -38,7 +47,7 @@ int main(int argc, char** argv) {
         Parser p(tokens);
         prog = p.parseProgram();
     } catch (const std::exception& e) {
-        std::cerr << "Syntax error: " << e.what() << "\n";
+        std::cerr << e.what() << "\n";
         return 1;
     }
 
@@ -46,7 +55,7 @@ int main(int argc, char** argv) {
         Evaluator ev(prog);
         Term result = ev.run();
     } catch (const std::exception& e) {
-        std::cerr << "Evaluation error: " << e.what() << "\n";
+        std::cerr << e.what() << "\n";
         return 1;
     }
 

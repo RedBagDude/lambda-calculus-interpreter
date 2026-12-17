@@ -1,5 +1,7 @@
 #pragma once
 
+#include "SourceLocation.h"
+
 #include <string>
 #include <variant>
 #include <memory>
@@ -30,10 +32,12 @@ struct IO {
     std::string function; 
     std::shared_ptr<Term> argument;
     std::shared_ptr<Term> continuation;
+    std::shared_ptr<Term> third_argument;
 };
 
 struct Term {
     std::variant<BoundVar, FreeVar, Macro, Application, Lambda, IO> value;
+    SourceLocation location;
 
     Term() = default;
     Term(const Term&) = default;
@@ -71,6 +75,10 @@ struct Term {
                     pending.push_back(std::move(io->continuation));
                     hasChildren = true;
                 }
+                if (io->third_argument) {
+                    pending.push_back(std::move(io->third_argument));
+                    hasChildren = true;
+                }
             }
 
             if (hasChildren) term.value = BoundVar{0};
@@ -89,6 +97,7 @@ struct Definition {
     std::string name;
     Term term;
     bool isMacro;
+    SourceLocation location;
 };
 
 struct Program {
@@ -112,7 +121,10 @@ inline Term makeLambda(Term body) { return Term{Lambda{std::make_shared<Term>(st
 inline Term makeMacro(const std::string& name) { return Term{Macro{name}}; }
 
 inline Term makeApplication(Term function, Term argument) {
-    return Term{Application{std::make_shared<Term>(function), std::make_shared<Term>(argument)}};
+    return Term{Application{
+        std::make_shared<Term>(std::move(function)),
+        std::make_shared<Term>(std::move(argument))
+    }};
 }
 
 //Now makeNumber returns a Church numeral
@@ -123,13 +135,30 @@ inline Term makeNumber(int n) {
     return makeLambda(makeLambda(body));                     
 }
 
-inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument, 
-    std::shared_ptr<Term> continuation) {
-    return Term{IO{function, argument, continuation}};
+inline Term makeChurchList(const std::vector<int>& values) {
+    Term list = makeLambda(makeLambda(makeBoundVar(0)));
+    for (auto value = values.rbegin(); value != values.rend(); ++value) {
+        Term tail = makeApplication(
+            makeApplication(std::move(list), makeBoundVar(1)),
+            makeBoundVar(0)
+        );
+        Term cell = makeApplication(
+            makeApplication(makeBoundVar(1), makeNumber(*value)),
+            std::move(tail)
+        );
+        list = makeLambda(makeLambda(std::move(cell)));
+    }
+    return list;
 }
 
-inline Definition makeDefinition(const std::string& name, Term term, bool isMacro) {
-    return Definition{name, term, isMacro};
+inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument, 
+    std::shared_ptr<Term> continuation, std::shared_ptr<Term> third_argument = nullptr) {
+    return Term{IO{function, std::move(argument), std::move(continuation), std::move(third_argument)}};
+}
+
+inline Definition makeDefinition(const std::string& name, Term term, bool isMacro,
+                                 SourceLocation location = {}) {
+    return Definition{name, std::move(term), isMacro, std::move(location)};
 }
 
 // Functions to convert a Term to a string representation
@@ -144,6 +173,12 @@ inline void collectFreeVars(const Term& t, std::set<std::string>& out) {
     }
     else if (std::holds_alternative<Lambda>(t.value))
         collectFreeVars(*std::get<Lambda>(t.value).body, out);
+    else if (std::holds_alternative<IO>(t.value)) {
+        const IO& io = std::get<IO>(t.value);
+        if (io.argument) collectFreeVars(*io.argument, out);
+        if (io.continuation) collectFreeVars(*io.continuation, out);
+        if (io.third_argument) collectFreeVars(*io.third_argument, out);
+    }
 }
 
 inline std::string fresh_display_name(std::set<std::string>& used) {
@@ -184,7 +219,16 @@ inline std::string to_string_impl
     if (std::holds_alternative<IO>(t.value)) {
         auto& io = std::get<IO>(t.value);
         std::string out = "@" + io.function + "(";
-        if (io.argument) out += to_string_impl(*io.argument, binders, used);
+        bool has_argument = false;
+        const auto append_argument = [&](const std::shared_ptr<Term>& argument) {
+            if (!argument) return;
+            if (has_argument) out += ", ";
+            out += to_string_impl(*argument, binders, used);
+            has_argument = true;
+        };
+        append_argument(io.argument);
+        append_argument(io.continuation);
+        append_argument(io.third_argument);
         return out + ")";
     }
     return "?";
@@ -223,7 +267,9 @@ inline bool operator==(const Term& a, const Term& b) {
         if (x->function != y.function) return false;
         bool arg_ok  = (!x->argument && !y.argument)     || (x->argument && y.argument     && *x->argument == *y.argument);
         bool cont_ok = (!x->continuation && !y.continuation) || (x->continuation && y.continuation && *x->continuation == *y.continuation);
-        return arg_ok && cont_ok;
+        bool third_arg_ok = (!x->third_argument && !y.third_argument)
+            || (x->third_argument && y.third_argument && *x->third_argument == *y.third_argument);
+        return arg_ok && cont_ok && third_arg_ok;
     }
 
     return false;
@@ -239,7 +285,8 @@ inline bool lc_at(const Term& t, int k) {
     if (auto* x = std::get_if<IO>(&t.value)) {
         bool a = !x->argument     || lc_at(*x->argument, k);
         bool c = !x->continuation || lc_at(*x->continuation, k);
-        return a && c;
+        bool third = !x->third_argument || lc_at(*x->third_argument, k);
+        return a && c && third;
     }
     return true;
 }

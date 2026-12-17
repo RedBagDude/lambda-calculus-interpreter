@@ -2,18 +2,33 @@
 #include <limits>
 #include <variant>
 #include <utility>
+#include <sstream>
+#include <fstream>
+#include <iterator>
 
-/**
-TODO LIST
+namespace {
 
--Imports
--STD
--REPL
--File input
--Better error handling
--de bruijn indexes
+class EvaluationError : public std::runtime_error {
+public:
+    explicit EvaluationError(const std::string& message) : std::runtime_error(message) {}
+};
 
-*/
+std::string describe_evaluation_error(const SourceLocation& location, const std::string& message) {
+    std::ostringstream result;
+    result << "Evaluation error";
+    if (!location.definition_name.empty()) {
+        result << " in definition '" << location.definition_name << "'";
+    }
+    if (!location.source_name.empty()) {
+        result << " in '" << location.source_name << "'";
+    }
+    if (location.valid()) {
+        result << " at line " << location.line << ", column " << location.column;
+    }
+    result << ": " << message;
+    return result.str();
+}
+}
 
 
 //---------------------------------------------
@@ -49,6 +64,11 @@ Term Evaluator::open(const Term& t, int k, const Term& u) {
             if (io.continuation) {
                 io.continuation = std::make_shared<Term>(
                     self(self, *io.continuation, amount, cutoff)
+                );
+            }
+            if (io.third_argument) {
+                io.third_argument = std::make_shared<Term>(
+                    self(self, *io.third_argument, amount, cutoff)
                 );
             }
             return Term{io};
@@ -88,6 +108,11 @@ Term Evaluator::open(const Term& t, int k, const Term& u) {
             if (io.continuation) {
                 io.continuation = std::make_shared<Term>(
                     self(self, *io.continuation, depth)
+                );
+            }
+            if (io.third_argument) {
+                io.third_argument = std::make_shared<Term>(
+                    self(self, *io.third_argument, depth)
                 );
             }
             return Term{io};
@@ -135,6 +160,11 @@ Term Evaluator::subst_fvar(const Term& t, const std::string& x, const Term& u) {
                 subst_fvar(*io.continuation, x, u)
             );
         }
+        if (io.third_argument) {
+            io.third_argument = std::make_shared<Term>(
+                subst_fvar(*io.third_argument, x, u)
+            );
+        }
 
         return Term{io};
     }
@@ -147,8 +177,6 @@ Term Evaluator::subst_fvar(const Term& t, const std::string& x, const Term& u) {
 //---------------------------------------------
 
 std::optional<int> Evaluator::asNumber(const Term& t) {
-    // All callers pass a normal form; re-running the recursive CBV evaluator
-    // here needlessly walks long Church numerals and can overflow the stack.
     if (!std::holds_alternative<Lambda>(t.value)) return std::nullopt;
     const Lambda& lam_f = std::get<Lambda>(t.value);
     if (!lam_f.body || !std::holds_alternative<Lambda>(lam_f.body->value)) return std::nullopt;
@@ -166,9 +194,58 @@ std::optional<int> Evaluator::asNumber(const Term& t) {
         auto& app = std::get<Application>(cur->value);
         if (!std::holds_alternative<BoundVar>(app.function->value)) return std::nullopt;
         if (std::get<BoundVar>(app.function->value).index != 1) return std::nullopt;
+        if (count == std::numeric_limits<int>::max()) return std::nullopt;
         ++count;
         cur = app.argument.get();
     }
+}
+
+std::vector<int> Evaluator::asNumberList(const Term& term) {
+    std::vector<int> values;
+    if (!std::holds_alternative<Lambda>(term.value)) {
+        throw std::runtime_error("expected a Church-encoded list beginning with two lambdas.");
+    }
+    const Term* inner_lambda = std::get<Lambda>(term.value).body.get();
+    if (!inner_lambda || !std::holds_alternative<Lambda>(inner_lambda->value)) {
+        throw std::runtime_error("expected a Church-encoded list beginning with two lambdas.");
+    }
+
+    const Term* body = std::get<Lambda>(inner_lambda->value).body.get();
+    while (body) {
+        if (std::holds_alternative<BoundVar>(body->value)
+            && std::get<BoundVar>(body->value).index == 0) {
+            return values;
+        }
+
+        if (!std::holds_alternative<Application>(body->value)) {
+            throw std::runtime_error("malformed Church list: expected a cell or the empty-list value.");
+        }
+        const Application& apply_tail = std::get<Application>(body->value);
+        if (!apply_tail.function || !std::holds_alternative<Application>(apply_tail.function->value)) {
+            throw std::runtime_error("malformed Church list cell: expected the constructor applied to an element.");
+        }
+        const Application& apply_element = std::get<Application>(apply_tail.function->value);
+        if (!apply_element.function
+            || !std::holds_alternative<BoundVar>(apply_element.function->value)
+            || std::get<BoundVar>(apply_element.function->value).index != 1) {
+            throw std::runtime_error(
+                "malformed Church list cell: expected the current list constructor."
+            );
+        }
+
+        if (!apply_element.argument) {
+            throw std::runtime_error("malformed Church list cell: the element is missing.");
+        }
+        const std::optional<int> value = asNumber(*apply_element.argument);
+        if (!value) {
+            throw std::runtime_error(
+                "the Church list contains an element that is not a Church numeral."
+            );
+        }
+        values.push_back(*value);
+        body = apply_tail.argument.get();
+    }
+    throw std::runtime_error("malformed Church list: the tail is missing.");
 }
 
 //---------------------------------------------
@@ -220,7 +297,10 @@ std::shared_ptr<Evaluator::NeedValue> Evaluator::forceNeed(
     if (thunk->cached) return thunk->cached;
     // Detect a self-demanding thunk instead of recursing indefinitely.
     if (thunk->evaluating)
-        throw std::runtime_error("call-by-need: recursive thunk forced while evaluating itself");
+        throw std::runtime_error(
+            "a lazy argument demanded itself while it was already being evaluated; "
+            "this usually indicates a non-terminating recursive term."
+        );
 
     thunk->evaluating = true;
     try {
@@ -235,6 +315,7 @@ std::shared_ptr<Evaluator::NeedValue> Evaluator::forceNeed(
 
 std::shared_ptr<Evaluator::NeedValue> Evaluator::evalNeed(
     const Term& term, const NeedEnvironment& env, int level) {
+    try {
     if (std::holds_alternative<BoundVar>(term.value)) {
         const int index = std::get<BoundVar>(term.value).index;
         if (index >= 0 && static_cast<std::size_t>(index) < env.size())
@@ -281,102 +362,42 @@ std::shared_ptr<Evaluator::NeedValue> Evaluator::evalNeed(
         const std::string& name = std::get<Macro>(term.value).name;
         auto it = environment.find(name);
         if (it == environment.end())
-            throw std::runtime_error("macro no definida: $" + name);
+            throw std::runtime_error(
+                "undefined macro '$" + name
+                + "'. Define it with a '$" + name + " = ...;' declaration or include its .lbh header."
+            );
         return evalNeed(it->second, {}, 0);
     }
 
     if (std::holds_alternative<IO>(term.value)) {
-        // IO is interpreted only when evaluation reaches it, preserving lazy
-        // branches and routing continuations back through the same evaluator.
         const IO& io = std::get<IO>(term.value);
-
-        if (io.function == "writeTerm") {
-            if (!io.argument) throw std::runtime_error("writeTerm requires an argument");
-            auto value = evalNeed(*io.argument, env, level);
-            Term normal = quoteNeed(value, level);
-            std::cout << termToString(normal);
-            return io.continuation
-                ? evalNeed(makeApplication(*io.continuation, normal), env, level)
-                : value;
+        if (io.third_argument && io.function != "writeFile") {
+            throw std::runtime_error(
+                "@" + io.function + " accepts at most two arguments; a third argument is only valid for @writeFile."
+            );
         }
+        if (io.function == "writeTerm") return handle_write_term(io, env, level);
+        if (io.function == "writeMacro") return handle_write_macro(io, env, level);
+        if (io.function == "writeInt") return handle_write_int(io, env, level);
+        if (io.function == "writeChar") return handle_write_char(io, env, level);
+        if (io.function == "readChar") return handle_read_char(io, env, level);
+        if (io.function == "readInt") return handle_read_int(io, env, level);
+        if (io.function == "readFile") return handle_read_file(io, env, level);
+        if (io.function == "writeFile") return handle_write_file(io, env, level);
 
-        if (io.function == "writeInt" || io.function == "writeChar") {
-            if (!io.argument)
-                throw std::runtime_error(io.function + " requires an argument");
-
-            auto value = evalNeed(*io.argument, env, level);
-            Term normal = quoteNeed(value, level);
-            auto number = asNumber(normal);
-            if (!number)
-                throw std::runtime_error(
-                    io.function + ": the argument is not a Church numeral"
-                );
-
-            if (io.function == "writeInt") {
-                std::cout << *number;
-            } else {
-                std::cout << static_cast<char>(*number);
-            }
-
-            return io.continuation
-                ? evalNeed(makeApplication(*io.continuation, normal), env, level)
-                : value;
-        }
-
-        if (io.function == "writeMacro") {
-            if (!io.argument) throw std::runtime_error("writeMacro requires an argument");
-            auto value = evalNeed(*io.argument, env, level);
-            Term normal = quoteNeed(value, level);
-
-            for (const auto& [name, macro] : environment) {
-                if (normal == macro) {
-                    std::cout << name;
-                    return io.continuation
-                        ? evalNeed(makeApplication(*io.continuation, normal), env, level)
-                        : value;
-                }
-            }
-            throw std::runtime_error("writeMacro: no matching macro");
-        }
-
-        if (io.function == "readChar" || io.function == "readInt") {
-            if (io.argument && io.continuation)
-                throw std::runtime_error(io.function + " can't behave 2 arguments");
-
-            std::shared_ptr<Term> continuation = io.argument
-                ? io.argument
-                : io.continuation;
-
-            Term inputValue;
-            if (io.function == "readChar") {
-                char character;
-                if (!(input >> character))
-                    throw std::runtime_error("readChar: no input available");
-                input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-                inputValue = makeNumber(static_cast<int>(character));
-            } else {
-                std::string inputText;
-                if (!(input >> inputText))
-                    throw std::runtime_error("readInt: no input available");
-                input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-                try {
-                    inputValue = makeNumber(std::stoi(inputText));
-                } catch (const std::invalid_argument&) {
-                    throw std::runtime_error("readInt: invalid integer input");
-                } catch (const std::out_of_range&) {
-                    throw std::runtime_error("readInt: integer out of range");
-                }
-            }
-
-            return continuation
-                ? evalNeed(makeApplication(*continuation, inputValue), env, level)
-                : evalNeed(inputValue, env, level);
-        }
-
-        throw std::runtime_error("IO desconocido: @" + io.function);
+        throw std::runtime_error(
+            "unknown IO operation '@" + io.function
+            + "'. Supported operations include readInt, readChar, readFile, writeInt, writeChar, "
+              "writeFile, writeTerm, and writeMacro."
+        );
     }
 
-    throw std::runtime_error("evalNeed: término no reconocido");
+    throw std::runtime_error("the evaluator encountered an AST node it does not recognize.");
+    } catch (const EvaluationError&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw EvaluationError(describe_evaluation_error(term.location, error.what()));
+    }
 }
 
 Term Evaluator::quoteNeed(const std::shared_ptr<NeedValue>& value, int depth) {
@@ -512,6 +533,11 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
 
     if (std::holds_alternative<IO>(term.value)) {
         IO io = std::get<IO>(term.value);
+        if (io.third_argument && io.function != "writeFile") {
+            throw std::runtime_error(
+                "@" + io.function + " accepts at most two arguments; a third argument is only valid for @writeFile."
+            );
+        }
 
         if (io.function == "writeTerm")
             return handle_write_term(io, full, cbv);
@@ -526,6 +552,10 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
             return handle_read_char(io, full, cbv);
         if (io.function == "readInt")
             return handle_read_int(io, full, cbv);
+        if (io.function == "readFile")
+            return handle_read_file(io, full, cbv);
+        if (io.function == "writeFile")
+            return handle_write_file(io, full, cbv);
 
         throw std::runtime_error("IO desconocido: @" + io.function);
     }
@@ -565,12 +595,18 @@ Term Evaluator::run(){
     for(const auto& def : program.definitions){
         if(!def.isMacro){
             if(entry)
-                throw std::runtime_error("múltiples puntos de entrada: '" + entry->name + "' y '" + def.name + "'");
+                throw EvaluationError(describe_evaluation_error(
+                    def.location,
+                    "multiple executable definitions were found ('" + entry->name + "' and '"
+                    + def.name + "'). Keep exactly one executable entry definition."
+                ));
             entry = &def;
         }
     }
     if(!entry)
-        throw std::runtime_error("No main definition found in the program.");
+        throw std::runtime_error(
+            "No executable definition was found. Add exactly one non-macro entry definition, usually named 'main'."
+        );
 
     return normalize(entry->term);
 }

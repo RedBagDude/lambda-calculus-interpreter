@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Token.h"
+#include "SourceLocation.h"
 
 #include <string>
 #include <vector>
@@ -17,4 +18,6 @@ namespace Lexer {
         Token get_next_token( const std::string& input, size_t& position);
     }
     std::vector<Token> tokenize(const std::string& input);
+    std::vector<Token> tokenize(const std::string& input,
+                                const std::vector<SourceLocation>& line_locations);
 };

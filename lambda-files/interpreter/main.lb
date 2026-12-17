@@ -1,0 +1,14 @@
+insert "core.lbh";
+insert "parser.lbh";
+insert "reducer.lbh";
+insert "printer.lbh";
+
+-- Reads a pure lambda expression from input.lambda, normalizes it, and prints it.
+main = @readFile("lambda-files/interpreter/input.lambda",
+    Lsource.
+        (Lparsed.
+            (Lnormal.
+                $printTerm normal $nil
+                    (Lignored.@writeChar(10)))
+                ($normalize ($first parsed)))
+            ($parseTerm ($toScott source) $nil));

@@ -1,0 +1,45 @@
+$lookup = $fix (Lself.Lname.Lenv.Lindex.
+    $if ($isNil env)
+        ($pair $false 0)
+        ($if ($eq name ($head env))
+            ($pair $true index)
+            (self name ($tail env) ($succ index))));
+
+$parseAtom = Lparse.Linput.Lenv.
+    (Lchars.
+        $if ($eq ($head chars) 40)
+            ((Linside.$pair ($first inside) ($tail ($second inside)))
+                (parse ($tail chars) env))
+            ($if ($eq ($head chars) 76)
+                ((Lname.
+                    ((Lbody.
+                        $pair ($lam ($first body)) ($second body))
+                        (parse ($tail ($tail ($tail chars))) ($cons name env))))
+                    ($head ($tail chars)))
+                ((Lname.
+                    ((Lfound.
+                        $if ($first found)
+                            ($pair ($var ($second found)) ($tail chars))
+                            ($pair ($free name) ($tail chars)))
+                        ($lookup name env 0)))
+                    ($head chars))))
+        ($skipSpace input);
+
+$applicationLoop = $fix (Lself.Lparse.Linput.Lenv.Lacc.
+    (Lchars.
+        $if ($isNil chars)
+            ($pair acc chars)
+            ($if ($eq ($head chars) 41)
+                ($pair acc chars)
+                ((Lnext.
+                    self parse ($second next) env
+                        ($app acc ($first next)))
+                    ($parseAtom parse chars env))))
+        ($skipSpace input));
+
+$parseApplication = Lparse.Linput.Lenv.
+    (Lfirst.$applicationLoop parse ($second first) env ($first first))
+        ($parseAtom parse input env);
+
+$parseTerm = $fix (Lself.Linput.Lenv.
+    $parseApplication self input env);

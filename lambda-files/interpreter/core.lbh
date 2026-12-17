@@ -1,0 +1,37 @@
+$true = Lx.Ly.x;
+$false = Lx.Ly.y;
+$if = Lb.Lyes.Lno.b yes no;
+$not = Lb.b $false $true;
+$and = La.Lb.a b $false;
+$or = La.Lb.a $true b;
+$fix = Lf.(Lx.f (x x))(Lx.f (x x));
+
+$succ = Ln.Lf.Lx.f (n f x);
+$pred = Ln.Lf.Lx.n (Lg.Lh.h (g f)) (Lu.x) (Lu.u);
+$sub = Lm.Ln.n $pred m;
+$isZero = Ln.n (Lx.$false) $true;
+$eq = Lm.Ln.$and ($isZero ($sub m n)) ($isZero ($sub n m));
+$less = La.Lb.$not ($isZero ($sub b a));
+$ge = La.Lb.$isZero ($sub b a);
+$add = La.Lb.Lf.Lx.a f (b f x);
+
+$pair = La.Lb.Lselect.select a b;
+$first = Lpair.pair $true;
+$second = Lpair.pair $false;
+
+$nil = Lnone.Lsome.none;
+$cons = Lhead.Ltail.Lnone.Lsome.some head tail;
+$isNil = Llist.list $true (Lhead.Ltail.$false);
+$head = Llist.list 0 (Lfirst.Lrest.first);
+$tail = Llist.list $nil (Lfirst.Lrest.rest);
+$skipSpace = $fix (Lself.Llist.
+    $if ($isNil list) list
+        ($if ($or ($eq ($head list) 32) ($eq ($head list) 10))
+            (self ($tail list))
+            list));
+$toScott = Ltext.text $cons $nil;
+
+$var = Ln.LonVar.LonApp.LonLam.LonFree.onVar n;
+$app = Lfunction.Largument.LonVar.LonApp.LonLam.LonFree.onApp function argument;
+$lam = Lbody.LonVar.LonApp.LonLam.LonFree.onLam body;
+$free = Lname.LonVar.LonApp.LonLam.LonFree.onFree name;

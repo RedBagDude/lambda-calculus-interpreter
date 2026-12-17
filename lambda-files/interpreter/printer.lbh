@@ -1,0 +1,32 @@
+$length = $fix (Lself.Llist.
+    $if ($isNil list) 0 ($succ (self ($tail list))));
+
+$mod = $fix (Lself.Lnumber.Ldivisor.
+    $if ($less number divisor)
+        number
+        (self ($sub number divisor) divisor));
+
+$nth = $fix (Lself.Lindex.Llist.
+    $if ($isNil list)
+        63
+        ($if ($isZero index)
+            ($head list)
+            (self ($pred index) ($tail list))));
+
+$printTerm = $fix (Lself.Lterm.Lenv.Lnext.
+    term
+        (Lindex.@writeChar($nth index env, next))
+        (Lfunction.Largument.
+            @writeChar(40, Lignored.
+                self function env
+                    (Lignored.@writeChar(32, Lignored.
+                        self argument env
+                            (Lignored.@writeChar(41, next))))))
+        (Lbody.
+            (Lname.
+                @writeChar(76, Lignored.
+                    @writeChar(name, Lignored.
+                        @writeChar(46, Lignored.
+                            self body ($cons name env) next))))
+            ($add 97 ($mod ($length env) 26)))
+        (Lname.@writeChar(name, next)));

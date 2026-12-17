@@ -1,0 +1,38 @@
+$shift = $fix (Lself.Lup.Ldepth.Lterm.
+    term
+        (Lindex.
+            $if ($ge index depth)
+                ($var ($if up ($succ index) ($pred index)))
+                ($var index))
+        (Lfunction.Largument.
+            $app (self up depth function) (self up depth argument))
+        (Lbody.$lam (self up ($succ depth) body))
+        (Lname.$free name));
+
+$substitute = $fix (Lself.Ltarget.Lreplacement.Lterm.
+    term
+        (Lindex.$if ($eq index target) replacement ($var index))
+        (Lfunction.Largument.
+            $app (self target replacement function)
+                 (self target replacement argument))
+        (Lbody.
+            $lam (self ($succ target) ($shift $true 0 replacement) body))
+        (Lname.$free name));
+
+$beta = Lbody.Largument.
+    $shift $false 0
+        ($substitute 0 ($shift $true 0 argument) body);
+
+$normalize = $fix (Lself.Lterm.
+    term
+        (Lindex.$var index)
+        (Lfunction.Largument.
+            (LnormalFunction.
+                    normalFunction
+                        (Lindex.$app normalFunction (self argument))
+                        (Lleft.Lright.$app normalFunction (self argument))
+                        (Lbody.self ($beta body argument))
+                        (Lname.$app normalFunction (self argument)))
+                (self function))
+        (Lbody.$lam (self body))
+        (Lname.$free name));

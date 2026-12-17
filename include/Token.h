@@ -1,5 +1,8 @@
 #pragma once
+
+#include <cstddef>
 #include <string>
+#include <utility>
 
 enum class TokenType {
     LAMBDA,
@@ -13,6 +16,7 @@ enum class TokenType {
     IO,
     SEMICOLON,
     NUMBER,
+    STRING,
     UNKNOWN,
     COMMA
 };
@@ -20,8 +24,15 @@ enum class TokenType {
 struct Token {
     TokenType type;
     std::string value;
+    std::size_t line;
+    std::size_t column;
+    std::size_t offset;
+    std::string source_name;
 
-    Token(TokenType type, const std::string& value = "") : type(type), value(value) {}
+    Token(TokenType type, const std::string& value = "", std::size_t line = 0,
+          std::size_t column = 0, std::size_t offset = 0, std::string source_name = "")
+        : type(type), value(value), line(line), column(column), offset(offset),
+          source_name(std::move(source_name)) {}
 };
 
 inline std::string tokentype_to_string(TokenType tt) {
@@ -59,6 +70,9 @@ inline std::string tokentype_to_string(TokenType tt) {
 
     case TokenType::NUMBER:
         return "NUMBER";
+
+    case TokenType::STRING:
+        return "STRING";
 
     case TokenType::UNKNOWN:
         return "UNKNOWN";

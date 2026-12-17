@@ -59,6 +59,33 @@ void expect_tokens(const std::string& input,
     ok(name);
 }
 
+void expect_location(const std::string& input, std::size_t token_index,
+                     std::size_t line, std::size_t column, const std::string& name) {
+    const auto tokens = Lexer::tokenize(input);
+    if (token_index >= tokens.size()) {
+        fail(name, "no existe el token solicitado");
+        return;
+    }
+    if (tokens[token_index].line != line || tokens[token_index].column != column) {
+        fail(name, "esperaba línea " + std::to_string(line) + ", columna "
+                   + std::to_string(column) + "; obtuve línea "
+                   + std::to_string(tokens[token_index].line) + ", columna "
+                   + std::to_string(tokens[token_index].column));
+        return;
+    }
+    ok(name);
+}
+
+void expect_first_token(const std::string& input, TokenType type,
+                        const std::string& value, const std::string& name) {
+    const auto tokens = Lexer::tokenize(input);
+    if (tokens.empty() || tokens.front().type != type || tokens.front().value != value) {
+        fail(name, "el primer token no coincide con lo esperado");
+        return;
+    }
+    ok(name);
+}
+
 int main() {
     std::cout << "\n=== Identificadores ===\n";
     expect_tokens("x",           {{TokenType::IDENTIFIER, "x"},          {TokenType::END_OF_FILE, ""}}, "identificador simple");
@@ -94,6 +121,17 @@ int main() {
     expect_tokens("@1foo",       {{TokenType::UNKNOWN, "@1foo"},        {TokenType::END_OF_FILE, ""}}, "IO inválida empieza por dígito");
     expect_tokens("@_foo",       {{TokenType::UNKNOWN, "@_foo"},        {TokenType::END_OF_FILE, ""}}, "IO inválida empieza por _");
     expect_tokens("@",           {{TokenType::UNKNOWN, "@"},            {TokenType::END_OF_FILE, ""}}, "IO vacía");
+    expect_tokens("@readFile(\"file.txt\")",
+                  {{TokenType::IO, "readFile"}, {TokenType::LPAREN, ""},
+                   {TokenType::STRING, "file.txt"}, {TokenType::RPAREN, ""},
+                   {TokenType::END_OF_FILE, ""}},
+                  "ruta string para IO");
+    expect_tokens("@readFile(path, continuation)",
+                  {{TokenType::IO, "readFile"}, {TokenType::LPAREN, ""},
+                   {TokenType::IDENTIFIER, "path"}, {TokenType::COMMA, ""},
+                   {TokenType::IDENTIFIER, "continuation"}, {TokenType::RPAREN, ""},
+                   {TokenType::END_OF_FILE, ""}},
+                  "coma entre argumentos IO");
 
     std::cout << "\n=== Símbolos ===\n";
     expect_tokens("(",          {{TokenType::LPAREN, ""}, {TokenType::END_OF_FILE, ""}}, "LPAREN");
@@ -101,14 +139,36 @@ int main() {
     expect_tokens(".",          {{TokenType::DOT, ""}, {TokenType::END_OF_FILE, ""}}, "DOT");
     expect_tokens("=",          {{TokenType::ASSIGN, ""}, {TokenType::END_OF_FILE, ""}}, "ASSIGN");
     expect_tokens(";",          {{TokenType::SEMICOLON, ""}, {TokenType::END_OF_FILE, ""}}, "SEMICOLON");
+    expect_tokens(",",          {{TokenType::COMMA, ""}, {TokenType::END_OF_FILE, ""}}, "COMMA");
     expect_tokens("()",         {{TokenType::LPAREN, ""}, {TokenType::RPAREN, ""}, {TokenType::END_OF_FILE, ""}}, "paréntesis");
     expect_tokens("x = 42;",    {{TokenType::IDENTIFIER, "x"}, {TokenType::ASSIGN, ""}, {TokenType::NUMBER, "42"}, {TokenType::SEMICOLON, ""}, {TokenType::END_OF_FILE, ""}}, "asignación");
 
     std::cout << "\n=== Comentarios ===\n";
-    expect_tokens("- comentario -",         {{TokenType::END_OF_FILE, ""}}, "comentario solo");
-    expect_tokens("- comentario - x",       {{TokenType::IDENTIFIER, "x"}, {TokenType::END_OF_FILE, ""}}, "comentario + identificador");
-    expect_tokens("- sin cerrar",           {{TokenType::END_OF_FILE, ""}}, "comentario sin cerrar");
-    expect_tokens("x - comentario - y",     {{TokenType::IDENTIFIER, "x"}, {TokenType::IDENTIFIER, "y"}, {TokenType::END_OF_FILE, ""}}, "comentario entre tokens");
+    expect_tokens("-- comentario",           {{TokenType::END_OF_FILE, ""}}, "comentario de línea");
+    expect_tokens("-- comentario\nx",        {{TokenType::IDENTIFIER, "x"}, {TokenType::END_OF_FILE, ""}}, "comentario de línea y token");
+    expect_tokens("/* comentario */",        {{TokenType::END_OF_FILE, ""}}, "comentario de bloque");
+    expect_tokens("/* bloque\nmultilínea */ x",
+                  {{TokenType::IDENTIFIER, "x"}, {TokenType::END_OF_FILE, ""}},
+                  "comentario de bloque multilínea");
+    expect_tokens("x /* comentario */ y",
+                  {{TokenType::IDENTIFIER, "x"}, {TokenType::IDENTIFIER, "y"},
+                   {TokenType::END_OF_FILE, ""}},
+                  "comentario entre tokens");
+
+    std::cout << "\n=== Strings ===\n";
+    expect_tokens(R"("plain text")",
+                  {{TokenType::STRING, "plain text"}, {TokenType::END_OF_FILE, ""}},
+                  "string sin escapes");
+    expect_tokens(R"("quote: \" slash: \\ line:\n tab:\t nul:\0")",
+                  {{TokenType::STRING, std::string("quote: \" slash: \\ line:\n tab:\t nul:\0", 36)},
+                   {TokenType::END_OF_FILE, ""}},
+                  "escapes de string");
+    expect_first_token(R"("bad\q")", TokenType::UNKNOWN,
+                       "invalid string escape sequence '\\q'.", "escape desconocido rechazado");
+    expect_tokens("\"unterminated",
+                  {{TokenType::UNKNOWN, "unterminated string literal"},
+                   {TokenType::END_OF_FILE, ""}},
+                  "string sin cerrar");
 
     std::cout << "\n=== Whitespace ===\n";
     expect_tokens("",           {{TokenType::END_OF_FILE, ""}}, "vacío");
@@ -126,7 +186,6 @@ int main() {
     expect_tokens("x=",         {{TokenType::IDENTIFIER, "x"}, {TokenType::ASSIGN, ""}, {TokenType::END_OF_FILE, ""}}, "x= sin espacio");
     expect_tokens("=x",         {{TokenType::ASSIGN, ""}, {TokenType::IDENTIFIER, "x"}, {TokenType::END_OF_FILE, ""}}, "=x sin espacio");
     expect_tokens("x;;y",       {{TokenType::IDENTIFIER, "x"}, {TokenType::SEMICOLON, ""}, {TokenType::SEMICOLON, ""}, {TokenType::IDENTIFIER, "y"}, {TokenType::END_OF_FILE, ""}}, "dos semicolons");
-    // FIX: "((((" (4 paréntesis) en vez de "((( " (3 paréntesis + espacio)
     expect_tokens("((((",       {{TokenType::LPAREN, ""}, {TokenType::LPAREN, ""}, {TokenType::LPAREN, ""}, {TokenType::LPAREN, ""}, {TokenType::END_OF_FILE, ""}}, "cuatro LPAREN");
 
     std::cout << "\n=== Programa completo ===\n";
@@ -174,6 +233,11 @@ int main() {
         },
         "programa main"
     );
+
+    std::cout << "\n=== Ubicaciones ===\n";
+    expect_location("x\ny", 0, 1, 1, "primer token línea 1");
+    expect_location("x\ny", 1, 2, 1, "segundo token línea 2");
+    expect_location("x\ny", 2, 2, 2, "EOF en línea 2");
 
     std::cout << "\n=========================\n";
     std::cout << "Pasados: " << g_ok << "\n";
