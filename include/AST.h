@@ -4,6 +4,9 @@
 #include <variant>
 #include <memory>
 #include <vector>
+#include <set>
+#include <type_traits>
+#include <utility>
 
 struct Term;
 
@@ -31,6 +34,55 @@ struct IO {
 
 struct Term {
     std::variant<BoundVar, FreeVar, Macro, Application, Lambda, IO> value;
+
+    Term() = default;
+    Term(const Term&) = default;
+    Term(Term&&) = default;
+    Term& operator=(const Term&) = default;
+    Term& operator=(Term&&) = default;
+    template <typename T, std::enable_if_t<
+        !std::is_same_v<std::decay_t<T>, Term>, int> = 0>
+    Term(T&& node) : value(std::forward<T>(node)) {}
+
+    ~Term() noexcept {
+        std::vector<std::shared_ptr<Term>> pending;
+        auto detachChildren = [&pending](Term& term) {
+            bool hasChildren = false;
+            if (auto* application = std::get_if<Application>(&term.value)) {
+                if (application->function) {
+                    pending.push_back(std::move(application->function));
+                    hasChildren = true;
+                }
+                if (application->argument) {
+                    pending.push_back(std::move(application->argument));
+                    hasChildren = true;
+                }
+            } else if (auto* lambda = std::get_if<Lambda>(&term.value)) {
+                if (lambda->body) {
+                    pending.push_back(std::move(lambda->body));
+                    hasChildren = true;
+                }
+            } else if (auto* io = std::get_if<IO>(&term.value)) {
+                if (io->argument) {
+                    pending.push_back(std::move(io->argument));
+                    hasChildren = true;
+                }
+                if (io->continuation) {
+                    pending.push_back(std::move(io->continuation));
+                    hasChildren = true;
+                }
+            }
+
+            if (hasChildren) term.value = BoundVar{0};
+        };
+
+        detachChildren(*this);
+        while (!pending.empty()) {
+            auto child = std::move(pending.back());
+            pending.pop_back();
+            if (child && child.use_count() == 1) detachChildren(*child);
+        }
+    }
 };
 
 struct Definition {

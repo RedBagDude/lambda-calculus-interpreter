@@ -1,0 +1,21 @@
+-- Recursive countdown, demonstrating IO continuations during recursion.
+-- Run: .\lambda.exe .\lambda-files\countdown.lb
+-- Enter one integer; input 4 prints 4, 3, 2, 1, and DONE on separate lines.
+
+$fix = Lf.(Lx.f (x x))(Lx.f (x x));
+$true = Lx.Ly.x;
+$false = Lx.Ly.y;
+$if = Lb.Lyes.Lno.b yes no;
+$isZero = Ln.n (Lx.$false) $true;
+$pred = Ln.Lf.Lx.n (Lg.Lh.h (g f)) (Lu.x) (Lu.u);
+
+$emitChar = Ln.Lnext.@writeChar(n, Lignored.next);
+$emitLine = Ln.Lnext.@writeInt(n, Lignored.$emitChar 10 next);
+$done = $emitChar 68 ($emitChar 79 ($emitChar 78 ($emitChar 69 ($emitChar 10 0))));
+
+$countdown = $fix (Lself.Ln.
+    $if ($isZero n)
+        $done
+        ($emitLine n (self ($pred n))));
+
+main = @readInt(Lstart.$countdown start);

@@ -43,8 +43,7 @@ Term Parser::parseAtom() {
         }
         // If it's not bounded the it's a free var
         return makeFreeVar(name);
-    }
-    } else if (check(TokenType::NUMBER)) {
+    }else if (check(TokenType::NUMBER)) {
         int value = std::stoi(advance().value);
         return makeNumber(value);
     } else if (check(TokenType::MACRO)) {

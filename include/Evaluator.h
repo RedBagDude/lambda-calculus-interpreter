@@ -6,8 +6,10 @@
 #include <string>
 #include <istream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
-#include <variant>
+#include <vector>
+
 
 
 class Evaluator {
@@ -16,10 +18,21 @@ private:
     std::map<std::string, Term> environment;
     std::istream& input;
 
+    struct NeedValue;
+    struct NeedThunk;
+    using NeedEnvironment = std::vector<std::shared_ptr<NeedThunk>>;
+
     // Utility functions
     Term open(const Term& t, int k, const Term& u);
     Term subst_fvar(const Term& t, const std::string& x, const Term& u);
     std::optional<int> asNumber(const Term& t);
+
+    // Call-by-need evaluates closures against environments of shared lazy arguments.
+    std::shared_ptr<NeedValue> evalNeed(
+        const Term& term, const NeedEnvironment& env, int level
+    );
+    std::shared_ptr<NeedValue> forceNeed(const std::shared_ptr<NeedThunk>& thunk);
+    Term quoteNeed(const std::shared_ptr<NeedValue>& value, int depth);
 
     // Evaluates a term according to the specified strategy
     Term evalImpl(const Term& term, bool full, bool cbv);

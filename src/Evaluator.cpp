@@ -1,9 +1,11 @@
 #include "../include/Evaluator.h"
+#include <limits>
+#include <variant>
+#include <utility>
 
 /**
 TODO LIST
 
--replace Call-By-Name for Call-By-Need
 -Imports
 -STD
 -REPL
@@ -18,42 +20,125 @@ TODO LIST
 // Helper functions
 //---------------------------------------------
 Term Evaluator::open(const Term& t, int k, const Term& u) {
-    if (std::holds_alternative<BoundVar>(t.value)) {
-        int i = std::get<BoundVar>(t.value).index;
-        return (i == k) ? u : t;
-    }
-    if (std::holds_alternative<FreeVar>(t.value)) return t;
-    if (std::holds_alternative<Macro>(t.value))   return t;
-    if (std::holds_alternative<Application>(t.value)) {
-        auto& app = std::get<Application>(t.value);
-        return makeApplication(open(*app.function, k, u), open(*app.argument, k, u));
-    }
-    if (std::holds_alternative<Lambda>(t.value)) {
-        return makeLambda(open(*std::get<Lambda>(t.value).body, k + 1, u));
-    }
-    if (std::holds_alternative<IO>(t.value)) {
-        auto& io = std::get<IO>(t.value);
-        IO new_io = io;
-        if (io.argument)     new_io.argument     = std::make_shared<Term>(open(*io.argument, k, u));
-        if (io.continuation) new_io.continuation = std::make_shared<Term>(open(*io.continuation, k, u));
-        return Term{new_io};
-    }
-    return t;
+    auto lift = [&](auto&& self, const Term& term, int amount, int cutoff) -> Term {
+        if (amount == 0) return term;
+
+        if (std::holds_alternative<BoundVar>(term.value)) {
+            int index = std::get<BoundVar>(term.value).index;
+            return makeBoundVar(index >= cutoff ? index + amount : index);
+        }
+        if (std::holds_alternative<Application>(term.value)) {
+            const auto& app = std::get<Application>(term.value);
+            return makeApplication(
+                self(self, *app.function, amount, cutoff),
+                self(self, *app.argument, amount, cutoff)
+            );
+        }
+        if (std::holds_alternative<Lambda>(term.value)) {
+            return makeLambda(self(
+                self, *std::get<Lambda>(term.value).body, amount, cutoff + 1
+            ));
+        }
+        if (std::holds_alternative<IO>(term.value)) {
+            IO io = std::get<IO>(term.value);
+            if (io.argument) {
+                io.argument = std::make_shared<Term>(
+                    self(self, *io.argument, amount, cutoff)
+                );
+            }
+            if (io.continuation) {
+                io.continuation = std::make_shared<Term>(
+                    self(self, *io.continuation, amount, cutoff)
+                );
+            }
+            return Term{io};
+        }
+        return term;
+    };
+
+    auto openRec = [&](auto&& self, const Term& term, int depth) -> Term {
+        if (std::holds_alternative<BoundVar>(term.value)) {
+            int index = std::get<BoundVar>(term.value).index;
+            int target = k + depth;
+            if (index == target) return lift(lift, u, depth, 0);
+            if (index > target) return makeBoundVar(index - 1);
+            return term;
+        }
+        if (std::holds_alternative<FreeVar>(term.value)) return term;
+        if (std::holds_alternative<Macro>(term.value)) return term;
+        if (std::holds_alternative<Application>(term.value)) {
+            const auto& app = std::get<Application>(term.value);
+            return makeApplication(
+                self(self, *app.function, depth),
+                self(self, *app.argument, depth)
+            );
+        }
+        if (std::holds_alternative<Lambda>(term.value)) {
+            return makeLambda(self(
+                self, *std::get<Lambda>(term.value).body, depth + 1
+            ));
+        }
+        if (std::holds_alternative<IO>(term.value)) {
+            IO io = std::get<IO>(term.value);
+            if (io.argument) {
+                io.argument = std::make_shared<Term>(
+                    self(self, *io.argument, depth)
+                );
+            }
+            if (io.continuation) {
+                io.continuation = std::make_shared<Term>(
+                    self(self, *io.continuation, depth)
+                );
+            }
+            return Term{io};
+        }
+        return term;
+    };
+
+    return openRec(openRec, t, 0);
 }
 
 Term Evaluator::subst_fvar(const Term& t, const std::string& x, const Term& u) {
     if (std::holds_alternative<BoundVar>(t.value)) return t;
+
     if (std::holds_alternative<FreeVar>(t.value)) {
         return std::get<FreeVar>(t.value).name == x ? u : t;
     }
+
     if (std::holds_alternative<Macro>(t.value)) return t;
+
     if (std::holds_alternative<Application>(t.value)) {
         auto& app = std::get<Application>(t.value);
-        return makeApplication(subst_fvar(*app.function, x, u), subst_fvar(*app.argument, x, u));
+        return makeApplication(
+            subst_fvar(*app.function, x, u),
+            subst_fvar(*app.argument, x, u)
+        );
     }
-    if (std::holds_alternative<Lambda>(t.value))
-        return makeLambda(subst_fvar(*std::get<Lambda>(t.value).body, x, u));
-    if (std::holds_alternative<IO>(t.value)) { /* igual, sin shift */ }
+
+    if (std::holds_alternative<Lambda>(t.value)) {
+        return makeLambda(
+            subst_fvar(*std::get<Lambda>(t.value).body, x, u)
+        );
+    }
+
+    if (std::holds_alternative<IO>(t.value)) {
+        IO io = std::get<IO>(t.value);
+
+        if (io.argument) {
+            io.argument = std::make_shared<Term>(
+                subst_fvar(*io.argument, x, u)
+            );
+        }
+
+        if (io.continuation) {
+            io.continuation = std::make_shared<Term>(
+                subst_fvar(*io.continuation, x, u)
+            );
+        }
+
+        return Term{io};
+    }
+
     return t;
 }
 
@@ -62,12 +147,12 @@ Term Evaluator::subst_fvar(const Term& t, const std::string& x, const Term& u) {
 //---------------------------------------------
 
 std::optional<int> Evaluator::asNumber(const Term& t) {
-    Term normalized = evalImpl(t, true, true);
-    
-    if (!std::holds_alternative<Lambda>(normalized.value)) return std::nullopt;
-    auto& lam_f = std::get<Lambda>(normalized.value);
-    if (!std::holds_alternative<Lambda>(lam_f.body->value)) return std::nullopt;
-    auto& lam_x = std::get<Lambda>(*lam_f.body);
+    // All callers pass a normal form; re-running the recursive CBV evaluator
+    // here needlessly walks long Church numerals and can overflow the stack.
+    if (!std::holds_alternative<Lambda>(t.value)) return std::nullopt;
+    const Lambda& lam_f = std::get<Lambda>(t.value);
+    if (!lam_f.body || !std::holds_alternative<Lambda>(lam_f.body->value)) return std::nullopt;
+    const Lambda& lam_x = std::get<Lambda>(lam_f.body->value);
 
     const Term* cur = lam_x.body.get();
     int count = 0;
@@ -90,20 +175,315 @@ std::optional<int> Evaluator::asNumber(const Term& t) {
 // Evaluation
 //---------------------------------------------
 
-Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
+struct Evaluator::NeedValue {
+    // Runtime values stay separate from the source AST: lambdas are closures,
+    // and neutral applications keep their arguments suspended.
+    struct Closure {
+        Term body;
+        NeedEnvironment environment;
+    };
 
-    if (std::holds_alternative<Variable>(term.value)) return term;
+    struct BoundLevel {
+        int level;
+    };
+
+    struct NeutralApplication {
+        std::shared_ptr<NeedValue> function;
+        std::shared_ptr<NeedThunk> argument;
+    };
+
+    std::variant<Closure, BoundLevel, FreeVar, NeutralApplication> value;
+    std::map<int, Term> quotedForms;
+
+    template <typename T>
+    explicit NeedValue(T value) : value(std::move(value)) {}
+};
+
+struct Evaluator::NeedThunk {
+    // A thunk closes over the environment where its argument was supplied.
+    // Its cached value is the weak-head result shared by every use of it.
+    Term expression;
+    NeedEnvironment environment;
+    std::shared_ptr<NeedValue> cached;
+    int level;
+    bool evaluating = false;
+
+    NeedThunk(const Term& expression, const NeedEnvironment& environment, int level)
+        : expression(expression), environment(environment), level(level) {}
+
+    NeedThunk(std::shared_ptr<NeedValue> cached, int level)
+        : expression(makeBoundVar(0)), cached(std::move(cached)), level(level) {}
+};
+
+std::shared_ptr<Evaluator::NeedValue> Evaluator::forceNeed(
+    const std::shared_ptr<NeedThunk>& thunk) {
+    if (thunk->cached) return thunk->cached;
+    // Detect a self-demanding thunk instead of recursing indefinitely.
+    if (thunk->evaluating)
+        throw std::runtime_error("call-by-need: recursive thunk forced while evaluating itself");
+
+    thunk->evaluating = true;
+    try {
+        thunk->cached = evalNeed(thunk->expression, thunk->environment, thunk->level);
+        thunk->evaluating = false;
+        return thunk->cached;
+    } catch (...) {
+        thunk->evaluating = false;
+        throw;
+    }
+}
+
+std::shared_ptr<Evaluator::NeedValue> Evaluator::evalNeed(
+    const Term& term, const NeedEnvironment& env, int level) {
+    if (std::holds_alternative<BoundVar>(term.value)) {
+        const int index = std::get<BoundVar>(term.value).index;
+        if (index >= 0 && static_cast<std::size_t>(index) < env.size())
+            return forceNeed(env[static_cast<std::size_t>(index)]);
+
+        return std::make_shared<NeedValue>(
+            NeedValue{NeedValue::BoundLevel{level - 1 - index}}
+        );
+    }
+
+    if (std::holds_alternative<FreeVar>(term.value)) {
+        return std::make_shared<NeedValue>(
+            NeedValue{std::get<FreeVar>(term.value)}
+        );
+    }
+
+    if (std::holds_alternative<Lambda>(term.value)) {
+        const auto& lambda = std::get<Lambda>(term.value);
+        return std::make_shared<NeedValue>(
+            NeedValue{NeedValue::Closure{*lambda.body, env}}
+        );
+    }
+
+    if (std::holds_alternative<Application>(term.value)) {
+        const auto& application = std::get<Application>(term.value);
+        auto function = evalNeed(*application.function, env, level);
+
+        if (auto* closure = std::get_if<NeedValue::Closure>(&function->value)) {
+            // The argument is not evaluated here; all references to this
+            // parameter in the closure environment force the same thunk.
+            auto argument = std::make_shared<NeedThunk>(*application.argument, env, level);
+            NeedEnvironment bodyEnv = closure->environment;
+            bodyEnv.insert(bodyEnv.begin(), std::move(argument));
+            return evalNeed(closure->body, bodyEnv, level);
+        }
+
+        auto argument = std::make_shared<NeedThunk>(*application.argument, env, level);
+        return std::make_shared<NeedValue>(
+            NeedValue{NeedValue::NeutralApplication{std::move(function), std::move(argument)}}
+        );
+    }
+
+    if (std::holds_alternative<Macro>(term.value)) {
+        const std::string& name = std::get<Macro>(term.value).name;
+        auto it = environment.find(name);
+        if (it == environment.end())
+            throw std::runtime_error("macro no definida: $" + name);
+        return evalNeed(it->second, {}, 0);
+    }
+
+    if (std::holds_alternative<IO>(term.value)) {
+        // IO is interpreted only when evaluation reaches it, preserving lazy
+        // branches and routing continuations back through the same evaluator.
+        const IO& io = std::get<IO>(term.value);
+
+        if (io.function == "writeTerm") {
+            if (!io.argument) throw std::runtime_error("writeTerm requires an argument");
+            auto value = evalNeed(*io.argument, env, level);
+            Term normal = quoteNeed(value, level);
+            std::cout << termToString(normal);
+            return io.continuation
+                ? evalNeed(makeApplication(*io.continuation, normal), env, level)
+                : value;
+        }
+
+        if (io.function == "writeInt" || io.function == "writeChar") {
+            if (!io.argument)
+                throw std::runtime_error(io.function + " requires an argument");
+
+            auto value = evalNeed(*io.argument, env, level);
+            Term normal = quoteNeed(value, level);
+            auto number = asNumber(normal);
+            if (!number)
+                throw std::runtime_error(
+                    io.function + ": the argument is not a Church numeral"
+                );
+
+            if (io.function == "writeInt") {
+                std::cout << *number;
+            } else {
+                std::cout << static_cast<char>(*number);
+            }
+
+            return io.continuation
+                ? evalNeed(makeApplication(*io.continuation, normal), env, level)
+                : value;
+        }
+
+        if (io.function == "writeMacro") {
+            if (!io.argument) throw std::runtime_error("writeMacro requires an argument");
+            auto value = evalNeed(*io.argument, env, level);
+            Term normal = quoteNeed(value, level);
+
+            for (const auto& [name, macro] : environment) {
+                if (normal == macro) {
+                    std::cout << name;
+                    return io.continuation
+                        ? evalNeed(makeApplication(*io.continuation, normal), env, level)
+                        : value;
+                }
+            }
+            throw std::runtime_error("writeMacro: no matching macro");
+        }
+
+        if (io.function == "readChar" || io.function == "readInt") {
+            if (io.argument && io.continuation)
+                throw std::runtime_error(io.function + " can't behave 2 arguments");
+
+            std::shared_ptr<Term> continuation = io.argument
+                ? io.argument
+                : io.continuation;
+
+            Term inputValue;
+            if (io.function == "readChar") {
+                char character;
+                if (!(input >> character))
+                    throw std::runtime_error("readChar: no input available");
+                input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                inputValue = makeNumber(static_cast<int>(character));
+            } else {
+                std::string inputText;
+                if (!(input >> inputText))
+                    throw std::runtime_error("readInt: no input available");
+                input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+                try {
+                    inputValue = makeNumber(std::stoi(inputText));
+                } catch (const std::invalid_argument&) {
+                    throw std::runtime_error("readInt: invalid integer input");
+                } catch (const std::out_of_range&) {
+                    throw std::runtime_error("readInt: integer out of range");
+                }
+            }
+
+            return continuation
+                ? evalNeed(makeApplication(*continuation, inputValue), env, level)
+                : evalNeed(inputValue, env, level);
+        }
+
+        throw std::runtime_error("IO desconocido: @" + io.function);
+    }
+
+    throw std::runtime_error("evalNeed: término no reconocido");
+}
+
+Term Evaluator::quoteNeed(const std::shared_ptr<NeedValue>& value, int depth) {
+    enum class TaskKind { Visit, BuildLambda, BuildApplication };
+    struct Task {
+        TaskKind kind;
+        std::shared_ptr<NeedValue> value;
+        int depth;
+    };
+
+    // Applications such as Church numerals can have thousands of nested
+    // nodes; an explicit work stack avoids using the C++ call stack for them.
+    std::vector<Task> tasks{{TaskKind::Visit, value, depth}};
+    std::vector<Term> results;
+
+    while (!tasks.empty()) {
+        Task task = std::move(tasks.back());
+        tasks.pop_back();
+
+        if (task.kind == TaskKind::BuildLambda) {
+            Term normal = makeLambda(std::move(results.back()));
+            results.pop_back();
+            task.value->quotedForms.insert_or_assign(task.depth, normal);
+            results.push_back(std::move(normal));
+            continue;
+        }
+
+        if (task.kind == TaskKind::BuildApplication) {
+            Term argument = std::move(results.back());
+            results.pop_back();
+            Term function = std::move(results.back());
+            results.pop_back();
+            Term normal = makeApplication(std::move(function), std::move(argument));
+            task.value->quotedForms.insert_or_assign(task.depth, normal);
+            results.push_back(std::move(normal));
+            continue;
+        }
+
+        auto cached = task.value->quotedForms.find(task.depth);
+        if (cached != task.value->quotedForms.end()) {
+            results.push_back(cached->second);
+            continue;
+        }
+
+        if (auto* closure = std::get_if<NeedValue::Closure>(&task.value->value)) {
+            // Reify a closure by giving its binder a fresh neutral level.
+            auto binder = std::make_shared<NeedValue>(
+                NeedValue{NeedValue::BoundLevel{task.depth}}
+            );
+            NeedEnvironment bodyEnv = closure->environment;
+            bodyEnv.insert(
+                bodyEnv.begin(),
+                std::make_shared<NeedThunk>(std::move(binder), task.depth + 1)
+            );
+            auto body = evalNeed(closure->body, bodyEnv, task.depth + 1);
+            tasks.push_back({TaskKind::BuildLambda, task.value, task.depth});
+            tasks.push_back({TaskKind::Visit, std::move(body), task.depth + 1});
+            continue;
+        }
+
+        if (auto* bound = std::get_if<NeedValue::BoundLevel>(&task.value->value)) {
+            Term normal = makeBoundVar(task.depth - 1 - bound->level);
+            task.value->quotedForms.insert_or_assign(task.depth, normal);
+            results.push_back(std::move(normal));
+            continue;
+        }
+
+        if (auto* free = std::get_if<FreeVar>(&task.value->value)) {
+            Term normal = makeFreeVar(free->name);
+            task.value->quotedForms.insert_or_assign(task.depth, normal);
+            results.push_back(std::move(normal));
+            continue;
+        }
+
+        auto& application = std::get<NeedValue::NeutralApplication>(task.value->value);
+        auto argument = forceNeed(application.argument);
+        tasks.push_back({TaskKind::BuildApplication, task.value, task.depth});
+        tasks.push_back({TaskKind::Visit, std::move(argument), task.depth});
+        tasks.push_back({TaskKind::Visit, application.function, task.depth});
+    }
+
+    return std::move(results.back());
+}
+
+Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
+    // Keep the existing CBV evaluator, but route every non-CBV evaluation
+    // through shared thunks so repeated arguments are reduced only once.
+    if (!cbv) {
+        auto value = evalNeed(term, {}, 0);
+        Term normal = quoteNeed(value, 0);
+        return normal;
+    }
+
+    if (std::holds_alternative<BoundVar>(term.value)) return term;
+    if (std::holds_alternative<FreeVar>(term.value)) return term;
 
     if (std::holds_alternative<Lambda>(term.value)) {
         const auto& lam = std::get<Lambda>(term.value);
         if (full) {
-            return makeLambda(lam.parameter, evalImpl(*lam.body, full, cbv));
+            return makeLambda(evalImpl(*lam.body, full, cbv));
         }
         return term;
     }
 
     if (std::holds_alternative<Application>(term.value)) {
         const auto& app = std::get<Application>(term.value);
+
         Term function = evalImpl(*app.function, false, cbv);
 
         Term argument;
@@ -118,6 +498,7 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
             Term result = open(*lam.body, 0, argument);
             return evalImpl(result, full, cbv);
         }
+
         return makeApplication(function, argument);
     }
 
@@ -141,7 +522,7 @@ Term Evaluator::evalImpl(const Term& term, bool full, bool cbv) {
         if (io.function == "writeChar")
             return handle_write_char(io, full, cbv);
 
-        if (io.function == "readChar") 
+        if (io.function == "readChar")
             return handle_read_char(io, full, cbv);
         if (io.function == "readInt")
             return handle_read_int(io, full, cbv);

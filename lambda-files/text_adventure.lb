@@ -1,0 +1,197 @@
+-- THE ASHEN ARCHIVE: a turn-based text adventure written only in lambda calculus.
+-- Run: .\lambda.exe .\lambda-files\text_adventure.lb
+-- Enter one digit per line; 0-9 represent commands, ? opens help.
+-- Suggested route: 2, 6, 3, 6, 3, 7, 1, 3, 0.
+-- State passed on every turn: room, has_key, has_sword, has_potion,
+-- gate_open, quest_done. Room ids: 0 village, 1 forest, 2 well,
+-- 3 river, 4 gate, 5 archive.
+-- All prose is a Church list of ASCII numerals. $say prints it with writeChar.
+
+$true = Lx.Ly.x;
+$false = Lx.Ly.y;
+$if = Lb.Lyes.Lno.b yes no;
+$iszero = Ln.n (Lx.$false) $true;
+$pred = Ln.Lf.Lx.n (Lg.Lh.h (g f)) (Lu.x) (Lu.u);
+$sub = Lm.Ln.n $pred m;
+$and = La.Lb.a b $false;
+$eq = Lm.Ln.$and ($iszero ($sub m n)) ($iszero ($sub n m));
+$fix = Lf.(Lx.f (x x))(Lx.f (x x));
+
+-- A Church-encoded character list is consumed through a CPS writer.
+$say = Ltext.Lnext.text (Lchar.Lrest.@writeChar(char, Lignored.rest)) next;
+$write_flag = Lflag.Lnext.$if flag
+    (@writeChar(89, next))
+    (@writeChar(78, next));
+
+$intro = Lf.Lx.f 65 (f 83 (f 72 (f 69 (f 78 (f 32 (f 65 (f 82 (f 67 (f 72 (f 73 (f 86 (f 69 (f 10 (x))))))))))))));
+$menu = Lf.Lx.f 48 (f 32 (f 113 (f 117 (f 105 (f 116 (f 44 (f 32 (f 49 (f 32 (f 108 (f 111 (f 111 (f 107 (f 44 (f 32 (f 50 (f 32 (f 110 (f 111 (f 114 (f 116 (f 104 (f 44 (f 32 (f 51 (f 32 (f 101 (f 97 (f 115 (f 116 (f 44 (f 32 (f 52 (f 32 (f 115 (f 111 (f 117 (f 116 (f 104 (f 44 (f 32 (f 53 (f 32 (f 119 (f 101 (f 115 (f 116 (f 44 (f 32 (f 54 (f 32 (f 116 (f 97 (f 107 (f 101 (f 44 (f 32 (f 55 (f 32 (f 117 (f 115 (f 101 (f 44 (f 32 (f 56 (f 32 (f 116 (f 97 (f 108 (f 107 (f 44 (f 32 (f 57 (f 32 (f 112 (f 97 (f 99 (f 107 (f 44 (f 32 (f 63 (f 32 (f 104 (f 101 (f 108 (f 112 (f 46 (f 10 (f 62 (f 32 (x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))));
+$village = Lf.Lx.f 86 (f 105 (f 108 (f 108 (f 97 (f 103 (f 101 (f 46 (f 32 (f 77 (f 105 (f 114 (f 97 (f 32 (f 115 (f 97 (f 121 (f 115 (f 32 (f 102 (f 105 (f 110 (f 100 (f 32 (f 116 (f 104 (f 101 (f 32 (f 107 (f 101 (f 121 (f 32 (f 97 (f 116 (f 32 (f 116 (f 104 (f 101 (f 32 (f 119 (f 101 (f 108 (f 108 (f 46 (f 10 (x)))))))))))))))))))))))))))))))))))))))))))));
+$forest = Lf.Lx.f 70 (f 111 (f 114 (f 101 (f 115 (f 116 (f 46 (f 32 (f 65 (f 32 (f 115 (f 119 (f 111 (f 114 (f 100 (f 32 (f 114 (f 101 (f 115 (f 116 (f 115 (f 32 (f 117 (f 110 (f 100 (f 101 (f 114 (f 32 (f 97 (f 32 (f 116 (f 114 (f 101 (f 101 (f 46 (f 10 (x))))))))))))))))))))))))))))))))))));
+$well = Lf.Lx.f 79 (f 108 (f 100 (f 32 (f 119 (f 101 (f 108 (f 108 (f 46 (f 32 (f 65 (f 32 (f 98 (f 114 (f 97 (f 115 (f 115 (f 32 (f 107 (f 101 (f 121 (f 32 (f 108 (f 105 (f 101 (f 115 (f 32 (f 104 (f 101 (f 114 (f 101 (f 46 (f 10 (x)))))))))))))))))))))))))))))))));
+$river = Lf.Lx.f 82 (f 105 (f 118 (f 101 (f 114 (f 98 (f 97 (f 110 (f 107 (f 46 (f 32 (f 79 (f 114 (f 101 (f 110 (f 32 (f 119 (f 97 (f 116 (f 99 (f 104 (f 101 (f 115 (f 32 (f 116 (f 104 (f 101 (f 32 (f 119 (f 97 (f 116 (f 101 (f 114 (f 46 (f 10 (x)))))))))))))))))))))))))))))))))));
+$gate = Lf.Lx.f 71 (f 97 (f 116 (f 101 (f 46 (f 32 (f 84 (f 104 (f 101 (f 32 (f 107 (f 101 (f 121 (f 104 (f 111 (f 108 (f 101 (f 32 (f 102 (f 97 (f 99 (f 101 (f 115 (f 32 (f 101 (f 97 (f 115 (f 116 (f 32 (f 116 (f 111 (f 119 (f 97 (f 114 (f 100 (f 32 (f 116 (f 104 (f 101 (f 32 (f 97 (f 114 (f 99 (f 104 (f 105 (f 118 (f 101 (f 46 (f 10 (x)))))))))))))))))))))))))))))))))))))))))))))))));
+$archive = Lf.Lx.f 65 (f 114 (f 99 (f 104 (f 105 (f 118 (f 101 (f 33 (f 32 (f 84 (f 104 (f 101 (f 32 (f 108 (f 111 (f 115 (f 116 (f 32 (f 114 (f 101 (f 99 (f 111 (f 114 (f 100 (f 115 (f 32 (f 97 (f 114 (f 101 (f 32 (f 121 (f 111 (f 117 (f 114 (f 115 (f 46 (f 10 (x)))))))))))))))))))))))))))))))))))));
+$moving = Lf.Lx.f 89 (f 111 (f 117 (f 32 (f 109 (f 111 (f 118 (f 101 (f 46 (f 10 (x))))))))));
+$blocked = Lf.Lx.f 78 (f 111 (f 32 (f 112 (f 97 (f 116 (f 104 (f 32 (f 116 (f 104 (f 97 (f 116 (f 32 (f 119 (f 97 (f 121 (f 46 (f 10 (x))))))))))))))))));
+$taken = Lf.Lx.f 73 (f 116 (f 101 (f 109 (f 32 (f 116 (f 97 (f 107 (f 101 (f 110 (f 46 (f 10 (x))))))))))));
+$already = Lf.Lx.f 89 (f 111 (f 117 (f 32 (f 97 (f 108 (f 114 (f 101 (f 97 (f 100 (f 121 (f 32 (f 104 (f 97 (f 118 (f 101 (f 32 (f 105 (f 116 (f 46 (f 10 (x)))))))))))))))))))));
+$nothing = Lf.Lx.f 78 (f 111 (f 116 (f 104 (f 105 (f 110 (f 103 (f 32 (f 116 (f 111 (f 32 (f 116 (f 97 (f 107 (f 101 (f 32 (f 104 (f 101 (f 114 (f 101 (f 46 (f 10 (x))))))))))))))))))))));
+$use_menu = Lf.Lx.f 67 (f 104 (f 111 (f 111 (f 115 (f 101 (f 32 (f 49 (f 32 (f 107 (f 101 (f 121 (f 44 (f 32 (f 50 (f 32 (f 115 (f 119 (f 111 (f 114 (f 100 (f 44 (f 32 (f 51 (f 32 (f 112 (f 111 (f 116 (f 105 (f 111 (f 110 (f 44 (f 32 (f 48 (f 32 (f 99 (f 97 (f 110 (f 99 (f 101 (f 108 (f 46 (f 10 (f 62 (f 32 (x)))))))))))))))))))))))))))))))))))))))))))));
+$gate_open = Lf.Lx.f 84 (f 104 (f 101 (f 32 (f 103 (f 97 (f 116 (f 101 (f 32 (f 111 (f 112 (f 101 (f 110 (f 115 (f 33 (f 10 (x))))))))))))))));
+$need_key = Lf.Lx.f 89 (f 111 (f 117 (f 32 (f 110 (f 101 (f 101 (f 100 (f 32 (f 116 (f 104 (f 101 (f 32 (f 107 (f 101 (f 121 (f 32 (f 102 (f 114 (f 111 (f 109 (f 32 (f 116 (f 104 (f 101 (f 32 (f 119 (f 101 (f 108 (f 108 (f 46 (f 10 (x))))))))))))))))))))))))))))))));
+$key_elsewhere = Lf.Lx.f 84 (f 104 (f 101 (f 32 (f 107 (f 101 (f 121 (f 32 (f 111 (f 110 (f 108 (f 121 (f 32 (f 119 (f 111 (f 114 (f 107 (f 115 (f 32 (f 97 (f 116 (f 32 (f 116 (f 104 (f 101 (f 32 (f 103 (f 97 (f 116 (f 101 (f 46 (f 10 (x))))))))))))))))))))))))))))))));
+$need_sword = Lf.Lx.f 89 (f 111 (f 117 (f 32 (f 100 (f 111 (f 32 (f 110 (f 111 (f 116 (f 32 (f 104 (f 97 (f 118 (f 101 (f 32 (f 97 (f 32 (f 115 (f 119 (f 111 (f 114 (f 100 (f 46 (f 10 (x)))))))))))))))))))))))));
+$sword_used = Lf.Lx.f 89 (f 111 (f 117 (f 32 (f 114 (f 97 (f 105 (f 115 (f 101 (f 32 (f 121 (f 111 (f 117 (f 114 (f 32 (f 115 (f 119 (f 111 (f 114 (f 100 (f 46 (f 10 (x))))))))))))))))))))));
+$need_potion = Lf.Lx.f 89 (f 111 (f 117 (f 32 (f 104 (f 97 (f 118 (f 101 (f 32 (f 110 (f 111 (f 32 (f 112 (f 111 (f 116 (f 105 (f 111 (f 110 (f 46 (f 10 (x))))))))))))))))))));
+$potion_used = Lf.Lx.f 80 (f 111 (f 116 (f 105 (f 111 (f 110 (f 32 (f 117 (f 115 (f 101 (f 100 (f 32 (f 97 (f 110 (f 100 (f 32 (f 99 (f 111 (f 110 (f 115 (f 117 (f 109 (f 101 (f 100 (f 46 (f 10 (x))))))))))))))))))))))))));
+$mira = Lf.Lx.f 77 (f 105 (f 114 (f 97 (f 58 (f 32 (f 84 (f 104 (f 101 (f 32 (f 111 (f 108 (f 100 (f 32 (f 119 (f 101 (f 108 (f 108 (f 32 (f 105 (f 115 (f 32 (f 101 (f 97 (f 115 (f 116 (f 32 (f 111 (f 102 (f 32 (f 116 (f 104 (f 101 (f 32 (f 102 (f 111 (f 114 (f 101 (f 115 (f 116 (f 46 (f 10 (x))))))))))))))))))))))))))))))))))))))))));
+$oren = Lf.Lx.f 79 (f 114 (f 101 (f 110 (f 58 (f 32 (f 84 (f 104 (f 101 (f 32 (f 103 (f 97 (f 116 (f 101 (f 32 (f 105 (f 115 (f 32 (f 110 (f 111 (f 114 (f 116 (f 104 (f 32 (f 102 (f 114 (f 111 (f 109 (f 32 (f 116 (f 104 (f 101 (f 32 (f 114 (f 105 (f 118 (f 101 (f 114 (f 46 (f 10 (x))))))))))))))))))))))))))))))))))))))));
+$no_npc = Lf.Lx.f 78 (f 111 (f 32 (f 111 (f 110 (f 101 (f 32 (f 97 (f 110 (f 115 (f 119 (f 101 (f 114 (f 115 (f 32 (f 104 (f 101 (f 114 (f 101 (f 46 (f 10 (x)))))))))))))))))))));
+$pack = Lf.Lx.f 80 (f 97 (f 99 (f 107 (f 32 (f 75 (f 47 (f 83 (f 47 (f 80 (f 32 (f 40 (f 89 (f 32 (f 109 (f 101 (f 97 (f 110 (f 115 (f 32 (f 99 (f 97 (f 114 (f 114 (f 105 (f 101 (f 100 (f 41 (f 58 (f 32 (x))))))))))))))))))))))))))))));
+$quest_done = Lf.Lx.f 81 (f 117 (f 101 (f 115 (f 116 (f 32 (f 99 (f 111 (f 109 (f 112 (f 108 (f 101 (f 116 (f 101 (f 58 (f 32 (f 97 (f 114 (f 99 (f 104 (f 105 (f 118 (f 101 (f 32 (f 114 (f 101 (f 99 (f 111 (f 114 (f 100 (f 115 (f 32 (f 114 (f 101 (f 99 (f 111 (f 118 (f 101 (f 114 (f 101 (f 100 (f 33 (f 10 (x)))))))))))))))))))))))))))))))))))))))))));
+$quest_open = Lf.Lx.f 81 (f 117 (f 101 (f 115 (f 116 (f 58 (f 32 (f 102 (f 105 (f 110 (f 100 (f 32 (f 107 (f 101 (f 121 (f 44 (f 32 (f 111 (f 112 (f 101 (f 110 (f 32 (f 103 (f 97 (f 116 (f 101 (f 44 (f 32 (f 101 (f 110 (f 116 (f 101 (f 114 (f 32 (f 97 (f 114 (f 99 (f 104 (f 105 (f 118 (f 101 (f 46 (f 10 (x)))))))))))))))))))))))))))))))))))))))))));
+$invalid = Lf.Lx.f 73 (f 110 (f 118 (f 97 (f 108 (f 105 (f 100 (f 32 (f 99 (f 111 (f 109 (f 109 (f 97 (f 110 (f 100 (f 59 (f 32 (f 116 (f 114 (f 121 (f 32 (f 97 (f 103 (f 97 (f 105 (f 110 (f 46 (f 10 (x))))))))))))))))))))))))))));
+$bye = Lf.Lx.f 70 (f 97 (f 114 (f 101 (f 119 (f 101 (f 108 (f 108 (f 46 (f 10 (x))))))))));
+$help = Lf.Lx.f 70 (f 105 (f 110 (f 100 (f 32 (f 107 (f 101 (f 121 (f 32 (f 97 (f 116 (f 32 (f 119 (f 101 (f 108 (f 108 (f 44 (f 32 (f 117 (f 115 (f 101 (f 32 (f 105 (f 116 (f 32 (f 97 (f 116 (f 32 (f 116 (f 104 (f 101 (f 32 (f 103 (f 97 (f 116 (f 101 (f 44 (f 32 (f 116 (f 104 (f 101 (f 110 (f 32 (f 103 (f 111 (f 32 (f 101 (f 97 (f 115 (f 116 (f 46 (f 10 (x))))))))))))))))))))))))))))))))))))))))))))))))))));
+$canceled = Lf.Lx.f 67 (f 97 (f 110 (f 99 (f 101 (f 108 (f 101 (f 100 (f 46 (f 10 (x))))))))));
+$bad_item = Lf.Lx.f 85 (f 115 (f 101 (f 32 (f 107 (f 44 (f 32 (f 115 (f 44 (f 32 (f 112 (f 44 (f 32 (f 111 (f 114 (f 32 (f 120 (f 46 (f 10 (x)))))))))))))))))));
+
+-- The room renderer and all commands return to this loop with explicit state.
+$room_text = Lroom.Lnext.
+    $if ($eq room 0) ($say $village next)
+    ($if ($eq room 1) ($say $forest next)
+    ($if ($eq room 2) ($say $well next)
+    ($if ($eq room 3) ($say $river next)
+    ($if ($eq room 4) ($say $gate next) ($say $archive next)))));
+
+$render = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $room_text room (Lignored.
+        $say $menu (Lignored.
+            @readChar(Lcmd.$dispatch loop room key sword potion door quest cmd)));
+
+$respond = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.Lmessage.
+    $say message (Lignored.$render loop room key sword potion door quest);
+
+$arrive = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.Lnewroom.
+    $say $moving (Lignored.
+        $if ($eq newroom 5)
+            ($if ($iszero quest)
+                ($say $quest_done
+                    (Lignored.$render loop 5 key sword potion door 1))
+                ($render loop newroom key sword potion door quest))
+            ($render loop newroom key sword potion door quest));
+
+$blocked_turn = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $respond loop room key sword potion door quest $blocked;
+
+-- Map: village north forest, east river; forest east well;
+-- well east gate; river north gate; gate east archive only after unlocking.
+$move_n = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($eq room 0) ($arrive loop room key sword potion door quest 1)
+    ($if ($eq room 3) ($arrive loop room key sword potion door quest 4)
+        ($blocked_turn loop room key sword potion door quest));
+$move_e = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($eq room 0) ($arrive loop room key sword potion door quest 3)
+    ($if ($eq room 1) ($arrive loop room key sword potion door quest 2)
+    ($if ($eq room 2) ($arrive loop room key sword potion door quest 4)
+    ($if ($eq room 4)
+        ($if ($iszero door)
+            ($blocked_turn loop room key sword potion door quest)
+            ($arrive loop room key sword potion door quest 5))
+        ($blocked_turn loop room key sword potion door quest))));
+$move_s = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($eq room 1) ($arrive loop room key sword potion door quest 0)
+    ($if ($eq room 4) ($arrive loop room key sword potion door quest 3)
+        ($blocked_turn loop room key sword potion door quest));
+$move_w = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($eq room 3) ($arrive loop room key sword potion door quest 0)
+    ($if ($eq room 2) ($arrive loop room key sword potion door quest 1)
+    ($if ($eq room 4) ($arrive loop room key sword potion door quest 2)
+    ($if ($eq room 5) ($arrive loop room key sword potion door quest 4)
+        ($blocked_turn loop room key sword potion door quest))));
+
+-- Each room contains one collectible: key at the well, sword in forest,
+-- potion by the river. Inventory updates are returned as new loop arguments.
+$take = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($eq room 2)
+        ($if ($iszero key)
+            ($say $taken (Lignored.$render loop room 1 sword potion door quest))
+            ($respond loop room key sword potion door quest $already))
+    ($if ($eq room 1)
+        ($if ($iszero sword)
+            ($say $taken (Lignored.$render loop room key 1 potion door quest))
+            ($respond loop room key sword potion door quest $already))
+    ($if ($eq room 3)
+        ($if ($iszero potion)
+            ($say $taken (Lignored.$render loop room key sword 1 door quest))
+            ($respond loop room key sword potion door quest $already))
+        ($respond loop room key sword potion door quest $nothing)));
+
+$use_key = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($iszero key)
+        ($respond loop room key sword potion door quest $need_key)
+        ($if ($eq room 4)
+            ($say $gate_open
+                (Lignored.$render loop room key sword potion 1 quest))
+            ($respond loop room key sword potion door quest $key_elsewhere));
+$use_sword = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($iszero sword)
+        ($respond loop room key sword potion door quest $need_sword)
+        ($respond loop room key sword potion door quest $sword_used);
+$use_potion = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($iszero potion)
+        ($respond loop room key sword potion door quest $need_potion)
+        ($say $potion_used
+            (Lignored.$render loop room key sword 0 door quest));
+$use_item = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.Litem.
+    $if ($iszero item)
+        ($respond loop room key sword potion door quest $canceled)
+    ($if ($eq item 1) ($use_key loop room key sword potion door quest)
+    ($if ($eq item 2) ($use_sword loop room key sword potion door quest)
+    ($if ($eq item 3) ($use_potion loop room key sword potion door quest)
+    ($respond loop room key sword potion door quest $bad_item))));
+
+$talk = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $if ($eq room 0) ($respond loop room key sword potion door quest $mira)
+    ($if ($eq room 3) ($respond loop room key sword potion door quest $oren)
+        ($respond loop room key sword potion door quest $no_npc));
+
+$inventory = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $say $pack (Lignored.
+        $write_flag key (Lignored.@writeChar(32, Lignored.
+        $write_flag sword (Lignored.@writeChar(32, Lignored.
+        $write_flag potion (Lignored.@writeChar(10, Lignored.
+        $if ($iszero quest)
+            ($say $quest_open
+                (Lignored.$render loop room key sword potion door quest))
+            ($say $quest_done
+                (Lignored.$render loop room key sword potion door quest)))))))));
+
+-- readChar reads one character and discards the rest of its line. Subtracting
+-- ASCII '0' lets the game dispatch on small Church numerals (0 through 9).
+-- '?' decodes to 15 and selects help.
+$dispatch = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.Lcmd.
+    $dispatch_num loop room key sword potion door quest ($sub cmd 48);
+$dispatch_num = Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.Lcmd.
+    $if ($iszero cmd) ($say $bye (Lignored.ignored))
+    ($if ($eq cmd 1) ($render loop room key sword potion door quest)
+    ($if ($eq cmd 2) ($move_n loop room key sword potion door quest)
+    ($if ($eq cmd 3) ($move_e loop room key sword potion door quest)
+    ($if ($eq cmd 4) ($move_s loop room key sword potion door quest)
+    ($if ($eq cmd 5) ($move_w loop room key sword potion door quest)
+    ($if ($eq cmd 6) ($take loop room key sword potion door quest)
+    ($if ($eq cmd 7)
+        ($say $use_menu
+            (Lignored.@readChar(Litem.
+                $use_item loop room key sword potion door quest ($sub item 48))))
+    ($if ($eq cmd 8) ($talk loop room key sword potion door quest)
+    ($if ($eq cmd 9) ($inventory loop room key sword potion door quest)
+    ($if ($eq cmd 15)
+        ($say $help (Lignored.$render loop room key sword potion door quest))
+        ($respond loop room key sword potion door quest $invalid)))))))))));
+
+-- Z-combinator loop; all game state is immutable and explicitly threaded.
+$game = $fix (Lloop.Lroom.Lkey.Lsword.Lpotion.Ldoor.Lquest.
+    $render loop room key sword potion door quest);
+
+main = $say $intro (Lignored.$game 0 0 0 0 0 0);

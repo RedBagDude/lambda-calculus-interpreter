@@ -1,0 +1,16 @@
+-- Fibonacci computed by iterating a Church-encoded state pair.
+-- Run: .\lambda.exe .\lambda-files\fibonacci.lb
+-- Expected output: 8 (Fibonacci(6)); larger values are much slower.
+
+$true = Lx.Ly.x;
+$false = Lx.Ly.y;
+$pair = La.Lb.Lselect.select a b;
+$first = Lstate.state $true;
+$second = Lstate.state $false;
+$add = La.Lb.Lf.Lx.a f (b f x);
+
+$fibonacciStep = Lstate.
+    $pair ($second state) ($add ($first state) ($second state));
+$fibonacci = Ln.$first (n $fibonacciStep ($pair 0 1));
+
+main = @readInt(Ln. @writeInt($fibonacci n));

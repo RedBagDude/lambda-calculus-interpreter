@@ -1,0 +1,36 @@
+-- TinyNum: a minimal line-oriented arithmetic REPL.
+-- Run: .\lambda.exe .\lambda-files\tiny_repl.lb
+-- Enter one opcode per line: 1 increments, 2 doubles, and 0 exits.
+-- Each nonzero opcode is followed by its operand on the next line.
+-- Sample input: 1, 6, 2, 5, 0. Expected output: >7, >10, then >BYE.
+
+$fix = Lf.(Lx.f (x x))(Lx.f (x x));
+$true = Lx.Ly.x;
+$false = Lx.Ly.y;
+$if = Lb.Lyes.Lno.b yes no;
+$not = Lb.b $false $true;
+$and = La.Lb.a b $false;
+$isZero = Ln.n (Lx.$false) $true;
+$pred = Ln.Lf.Lx.n (Lg.Lh.h (g f)) (Lu.x) (Lu.u);
+$isOne = Ln.$and ($not ($isZero n)) ($isZero ($pred n));
+$isTwo = Ln.$and ($not ($isZero n))
+    ($and ($not ($isZero ($pred n))) ($isZero ($pred ($pred n))));
+$succ = Ln.Lf.Lx.f (n f x);
+$double = Ln.Lf.Lx.n f (n f x);
+$emitChar = Ln.Lnext.@writeChar(n, Lignored.next);
+$emitLine = Ln.Lnext.@writeInt(n, Lignored.$emitChar 10 next);
+$bye = $emitChar 66 ($emitChar 89 ($emitChar 69 ($emitChar 10 0)));
+
+$repl = $fix (Lself.Lunit.
+    $emitChar 62
+        (@readInt(Lopcode.
+            $if ($isZero opcode)
+                $bye
+                (@readInt(Loperand.
+                    $if ($isOne opcode)
+                        ($emitLine ($succ operand) (self 0))
+                        ($if ($isTwo opcode)
+                            ($emitLine ($double operand) (self 0))
+                            ($emitChar 63 (self 0))))))));
+
+main = $repl 0;
