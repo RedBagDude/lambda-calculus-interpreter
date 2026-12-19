@@ -2,55 +2,83 @@
 
 #include "SourceLocation.h"
 
-#include <string>
-#include <variant>
 #include <memory>
-#include <vector>
 #include <set>
+#include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
+#include <vector>
 
 struct Term;
 
+/** Represents a bound variable by its de Bruijn index. */
+struct BoundVar {
+    int index; ///< Number of binders between this occurrence and its binder.
+};
+
+/** Represents a variable that is not bound by a lambda in the current term. */
+struct FreeVar {
+    std::string name; ///< The source-level variable name.
+};
+
+/** Represents a reference to a named macro definition. */
+struct Macro {
+    std::string name; ///< The macro name without its `$` prefix.
+};
+
+/** Represents function application in the lambda calculus. */
+struct Application {
+    std::shared_ptr<Term> function; ///< The function expression.
+    std::shared_ptr<Term> argument; ///< The argument expression.
+};
+
+/** Represents a lambda abstraction. */
+struct Lambda {
+    std::shared_ptr<Term> body; ///< The abstraction body.
+};
+
+/** Represents one of the language's built-in IO operations. */
+struct Io {
+    std::string function;                ///< The IO operation name without its `@` prefix.
+    std::shared_ptr<Term> argument;      ///< The first IO argument, when present.
+    std::shared_ptr<Term> continuation;  ///< The second argument or continuation, when present.
+    std::shared_ptr<Term> thirdArgument; ///< The optional third `@writeFile` continuation.
+};
+
 /**
- * Declaration of the Structs of the AST
+ * Stores an AST node and its original source location.
+ *
+ * The destructor detaches child nodes iteratively so deeply nested terms do not
+ * recursively destroy their shared-pointer tree on the C++ call stack.
  */
-
-struct BoundVar { int index; };
-struct FreeVar { std::string name; };
-
-struct Macro { std::string name; };
-
-struct Application { 
-    std::shared_ptr<Term> function; 
-    std::shared_ptr<Term> argument; 
-};
-
-struct Lambda { std::shared_ptr<Term> body;  };
-
-struct IO { 
-    std::string function; 
-    std::shared_ptr<Term> argument;
-    std::shared_ptr<Term> continuation;
-    std::shared_ptr<Term> third_argument;
-};
-
 struct Term {
-    std::variant<BoundVar, FreeVar, Macro, Application, Lambda, IO> value;
-    SourceLocation location;
+    std::variant<BoundVar, FreeVar, Macro, Application, Lambda, Io> value; ///< The node payload.
+    SourceLocation location; ///< The source definition and original token position.
 
+    /** Creates a default-initialized term. */
     Term() = default;
+
+    /** Copies a term and its shared AST children. */
     Term(const Term&) = default;
+
+    /** Moves a term and its shared AST children. */
     Term(Term&&) = default;
+
+    /** Replaces this term with a copy of another term. */
     Term& operator=(const Term&) = default;
+
+    /** Replaces this term with the contents of another term. */
     Term& operator=(Term&&) = default;
-    template <typename T, std::enable_if_t<
-        !std::is_same_v<std::decay_t<T>, Term>, int> = 0>
+
+    /** Constructs a term directly from one of its variant node types. */
+    template <typename T, std::enable_if_t<!std::is_same_v<std::decay_t<T>, Term>, int> = 0>
     Term(T&& node) : value(std::forward<T>(node)) {}
 
+    /** Releases deeply nested AST children without recursive destruction. */
     ~Term() noexcept {
         std::vector<std::shared_ptr<Term>> pending;
-        auto detachChildren = [&pending](Term& term) {
+        const auto detachChildren = [&pending](Term& term) {
             bool hasChildren = false;
             if (auto* application = std::get_if<Application>(&term.value)) {
                 if (application->function) {
@@ -66,7 +94,7 @@ struct Term {
                     pending.push_back(std::move(lambda->body));
                     hasChildren = true;
                 }
-            } else if (auto* io = std::get_if<IO>(&term.value)) {
+            } else if (auto* io = std::get_if<Io>(&term.value)) {
                 if (io->argument) {
                     pending.push_back(std::move(io->argument));
                     hasChildren = true;
@@ -75,220 +103,266 @@ struct Term {
                     pending.push_back(std::move(io->continuation));
                     hasChildren = true;
                 }
-                if (io->third_argument) {
-                    pending.push_back(std::move(io->third_argument));
+                if (io->thirdArgument) {
+                    pending.push_back(std::move(io->thirdArgument));
                     hasChildren = true;
                 }
             }
 
-            if (hasChildren) term.value = BoundVar{0};
+            if (hasChildren) {
+                term.value = BoundVar{0};
+            }
         };
 
         detachChildren(*this);
         while (!pending.empty()) {
             auto child = std::move(pending.back());
             pending.pop_back();
-            if (child && child.use_count() == 1) detachChildren(*child);
+            if (child && child.use_count() == 1) {
+                detachChildren(*child);
+            }
         }
     }
 };
 
+/** Stores one macro or executable definition in a program. */
 struct Definition {
-    std::string name;
-    Term term;
-    bool isMacro;
-    SourceLocation location;
+    std::string name;        ///< The definition name without a macro prefix.
+    Term term;               ///< The definition's parsed expression.
+    bool isMacro;            ///< Whether the definition is a `$` macro.
+    SourceLocation location; ///< The location of the definition name.
 };
 
+/** Stores all definitions parsed from one source program. */
 struct Program {
-    std::vector<Definition> definitions;
+    std::vector<Definition> definitions; ///< Definitions in source order.
 };
 
-/**
- * Constructors for the AST Structs
- */
-
-inline Term makeBoundVar(int i) {
-    return Term{BoundVar{i}};
+/** Creates a bound-variable term with the given de Bruijn index. */
+inline Term makeBoundVar(int index) {
+    return Term{BoundVar{index}};
 }
 
+/** Creates a free-variable term with the given name. */
 inline Term makeFreeVar(std::string name) {
     return Term{FreeVar{std::move(name)}};
 }
 
-inline Term makeLambda(Term body) { return Term{Lambda{std::make_shared<Term>(std::move(body))}}; }
+/** Creates a lambda term from its body. */
+inline Term makeLambda(Term body) {
+    return Term{Lambda{std::make_shared<Term>(std::move(body))}};
+}
 
-inline Term makeMacro(const std::string& name) { return Term{Macro{name}}; }
+/** Creates a macro-reference term with the given name. */
+inline Term makeMacro(const std::string& name) {
+    return Term{Macro{name}};
+}
 
+/** Creates an application term from its function and argument. */
 inline Term makeApplication(Term function, Term argument) {
-    return Term{Application{
-        std::make_shared<Term>(std::move(function)),
-        std::make_shared<Term>(std::move(argument))
-    }};
+    return Term{Application{std::make_shared<Term>(std::move(function)),
+                            std::make_shared<Term>(std::move(argument))}};
 }
 
-//Now makeNumber returns a Church numeral
-inline Term makeNumber(int n) {
-    Term body = makeBoundVar(0);                             
-    for (int i = 0; i < n; ++i)
-        body = makeApplication(makeBoundVar(1), body);       
-    return makeLambda(makeLambda(body));                     
+/** Builds the AST representation of a non-negative Church numeral. */
+inline Term makeNumber(int number) {
+    Term body = makeBoundVar(0);
+    for (int index = 0; index < number; ++index) {
+        body = makeApplication(makeBoundVar(1), std::move(body));
+    }
+    return makeLambda(makeLambda(std::move(body)));
 }
 
+/** Builds a Church-encoded list containing the supplied integer values. */
 inline Term makeChurchList(const std::vector<int>& values) {
     Term list = makeLambda(makeLambda(makeBoundVar(0)));
     for (auto value = values.rbegin(); value != values.rend(); ++value) {
-        Term tail = makeApplication(
-            makeApplication(std::move(list), makeBoundVar(1)),
-            makeBoundVar(0)
-        );
-        Term cell = makeApplication(
-            makeApplication(makeBoundVar(1), makeNumber(*value)),
-            std::move(tail)
-        );
+        Term tail =
+            makeApplication(makeApplication(std::move(list), makeBoundVar(1)), makeBoundVar(0));
+        Term cell =
+            makeApplication(makeApplication(makeBoundVar(1), makeNumber(*value)), std::move(tail));
         list = makeLambda(makeLambda(std::move(cell)));
     }
     return list;
 }
 
-inline Term makeIO(const std::string& function, std::shared_ptr<Term> argument, 
-    std::shared_ptr<Term> continuation, std::shared_ptr<Term> third_argument = nullptr) {
-    return Term{IO{function, std::move(argument), std::move(continuation), std::move(third_argument)}};
+/** Creates an IO term with up to three arguments. */
+inline Term makeIo(const std::string& function, std::shared_ptr<Term> argument,
+                   std::shared_ptr<Term> continuation,
+                   std::shared_ptr<Term> thirdArgument = nullptr) {
+    return Term{
+        Io{function, std::move(argument), std::move(continuation), std::move(thirdArgument)}};
 }
 
+/** Creates a definition and preserves its source location. */
 inline Definition makeDefinition(const std::string& name, Term term, bool isMacro,
                                  SourceLocation location = {}) {
     return Definition{name, std::move(term), isMacro, std::move(location)};
 }
 
-// Functions to convert a Term to a string representation
-
-inline void collectFreeVars(const Term& t, std::set<std::string>& out) {
-    if (std::holds_alternative<FreeVar>(t.value))
-        out.insert(std::get<FreeVar>(t.value).name);
-    else if (std::holds_alternative<Application>(t.value)) {
-        auto& app = std::get<Application>(t.value);
-        collectFreeVars(*app.function, out);
-        collectFreeVars(*app.argument, out);
-    }
-    else if (std::holds_alternative<Lambda>(t.value))
-        collectFreeVars(*std::get<Lambda>(t.value).body, out);
-    else if (std::holds_alternative<IO>(t.value)) {
-        const IO& io = std::get<IO>(t.value);
-        if (io.argument) collectFreeVars(*io.argument, out);
-        if (io.continuation) collectFreeVars(*io.continuation, out);
-        if (io.third_argument) collectFreeVars(*io.third_argument, out);
+/** Adds every free variable found in a term to the output set. */
+inline void collectFreeVars(const Term& term, std::set<std::string>& output) {
+    if (std::holds_alternative<FreeVar>(term.value)) {
+        output.insert(std::get<FreeVar>(term.value).name);
+    } else if (std::holds_alternative<Application>(term.value)) {
+        const auto& application = std::get<Application>(term.value);
+        collectFreeVars(*application.function, output);
+        collectFreeVars(*application.argument, output);
+    } else if (std::holds_alternative<Lambda>(term.value)) {
+        collectFreeVars(*std::get<Lambda>(term.value).body, output);
+    } else if (std::holds_alternative<Io>(term.value)) {
+        const Io& io = std::get<Io>(term.value);
+        if (io.argument) {
+            collectFreeVars(*io.argument, output);
+        }
+        if (io.continuation) {
+            collectFreeVars(*io.continuation, output);
+        }
+        if (io.thirdArgument) {
+            collectFreeVars(*io.thirdArgument, output);
+        }
     }
 }
 
-inline std::string fresh_display_name(std::set<std::string>& used) {
-    static const char* base[] = {"x", "y", "z"};
-    for (int n = 0; n < 10000; ++n) {
-        std::string candidate = std::string(base[n % 3]) + (n < 3 ? "" : std::to_string(n / 3));
-        if (!used.count(candidate)) {
-            used.insert(candidate);
+/** Generates a fresh display name that avoids all free-variable names. */
+inline std::string freshDisplayName(std::set<std::string>& usedNames) {
+    static const char* baseNames[] = {"x", "y", "z"};
+    for (int index = 0; index < 10000; ++index) {
+        const std::string candidate =
+            std::string(baseNames[index % 3]) + (index < 3 ? "" : std::to_string(index / 3));
+        if (!usedNames.count(candidate)) {
+            usedNames.insert(candidate);
             return candidate;
         }
     }
     return "v";
 }
 
-inline std::string to_string_impl
-        (const Term& t, std::vector<std::string>& binders, std::set<std::string>& used) {
-    if (std::holds_alternative<BoundVar>(t.value)) {
-        int i = std::get<BoundVar>(t.value).index;
-        int pos = (int)binders.size() - 1 - i;
-        return (pos >= 0 && pos < (int)binders.size()) ? binders[pos] : "?";
+/** Renders a term while maintaining binder names and avoiding capture. */
+inline std::string toStringImpl(const Term& term, std::vector<std::string>& binders,
+                                std::set<std::string>& usedNames) {
+    if (std::holds_alternative<BoundVar>(term.value)) {
+        const int index = std::get<BoundVar>(term.value).index;
+        const int binderPosition = static_cast<int>(binders.size()) - 1 - index;
+        return (binderPosition >= 0 && binderPosition < static_cast<int>(binders.size()))
+                   ? binders[binderPosition]
+                   : "?";
     }
-    if (std::holds_alternative<FreeVar>(t.value))
-        return std::get<FreeVar>(t.value).name;
-    if (std::holds_alternative<Macro>(t.value))
-        return "$" + std::get<Macro>(t.value).name;
-    if (std::holds_alternative<Application>(t.value)) {
-        auto& app = std::get<Application>(t.value);
-        return "(" + to_string_impl(*app.function, binders, used)
-             + " " + to_string_impl(*app.argument, binders, used) + ")";
+    if (std::holds_alternative<FreeVar>(term.value)) {
+        return std::get<FreeVar>(term.value).name;
     }
-    if (std::holds_alternative<Lambda>(t.value)) {
-        std::string name = fresh_display_name(used);
+    if (std::holds_alternative<Macro>(term.value)) {
+        return "$" + std::get<Macro>(term.value).name;
+    }
+    if (std::holds_alternative<Application>(term.value)) {
+        const auto& application = std::get<Application>(term.value);
+        return "(" + toStringImpl(*application.function, binders, usedNames) + " " +
+               toStringImpl(*application.argument, binders, usedNames) + ")";
+    }
+    if (std::holds_alternative<Lambda>(term.value)) {
+        const std::string name = freshDisplayName(usedNames);
         binders.push_back(name);
-        std::string body = to_string_impl(*std::get<Lambda>(t.value).body, binders, used);
+        const std::string body =
+            toStringImpl(*std::get<Lambda>(term.value).body, binders, usedNames);
         binders.pop_back();
         return "L" + name + "." + body;
     }
-    if (std::holds_alternative<IO>(t.value)) {
-        auto& io = std::get<IO>(t.value);
-        std::string out = "@" + io.function + "(";
-        bool has_argument = false;
-        const auto append_argument = [&](const std::shared_ptr<Term>& argument) {
-            if (!argument) return;
-            if (has_argument) out += ", ";
-            out += to_string_impl(*argument, binders, used);
-            has_argument = true;
+    if (std::holds_alternative<Io>(term.value)) {
+        const auto& io = std::get<Io>(term.value);
+        std::string output = "@" + io.function + "(";
+        bool hasArgument = false;
+        const auto appendArgument = [&](const std::shared_ptr<Term>& argument) {
+            if (!argument) {
+                return;
+            }
+            if (hasArgument) {
+                output += ", ";
+            }
+            output += toStringImpl(*argument, binders, usedNames);
+            hasArgument = true;
         };
-        append_argument(io.argument);
-        append_argument(io.continuation);
-        append_argument(io.third_argument);
-        return out + ")";
+        appendArgument(io.argument);
+        appendArgument(io.continuation);
+        appendArgument(io.thirdArgument);
+        return output + ")";
     }
     return "?";
 }
 
-inline std::string termToString(const Term& t) {
-    std::set<std::string> used;
-    collectFreeVars(t, used);
+/** Converts a term to readable lambda-calculus source notation. */
+inline std::string termToString(const Term& term) {
+    std::set<std::string> usedNames;
+    collectFreeVars(term, usedNames);
     std::vector<std::string> binders;
-    return to_string_impl(t, binders, used);
+    return toStringImpl(term, binders, usedNames);
 }
 
-//Alpha equivalence overloading
-inline bool operator==(const Term& a, const Term& b) {
-    if (a.value.index() != b.value.index()) return false;
-
-    if (auto* x = std::get_if<BoundVar>(&a.value))
-        return x->index == std::get<BoundVar>(b.value).index;
-
-    if (auto* x = std::get_if<FreeVar>(&a.value))
-        return x->name == std::get<FreeVar>(b.value).name;
-
-    if (auto* x = std::get_if<Macro>(&a.value))
-        return x->name == std::get<Macro>(b.value).name;
-
-    if (auto* x = std::get_if<Application>(&a.value)) {
-        auto& y = std::get<Application>(b.value);
-        return *x->function == *y.function && *x->argument == *y.argument;
+/** Compares terms for alpha-equivalence, including their IO arguments. */
+inline bool operator==(const Term& left, const Term& right) {
+    if (left.value.index() != right.value.index()) {
+        return false;
     }
 
-    if (auto* x = std::get_if<Lambda>(&a.value))
-        return *x->body == *std::get<Lambda>(b.value).body;
-
-    if (auto* x = std::get_if<IO>(&a.value)) {
-        auto& y = std::get<IO>(b.value);
-        if (x->function != y.function) return false;
-        bool arg_ok  = (!x->argument && !y.argument)     || (x->argument && y.argument     && *x->argument == *y.argument);
-        bool cont_ok = (!x->continuation && !y.continuation) || (x->continuation && y.continuation && *x->continuation == *y.continuation);
-        bool third_arg_ok = (!x->third_argument && !y.third_argument)
-            || (x->third_argument && y.third_argument && *x->third_argument == *y.third_argument);
-        return arg_ok && cont_ok && third_arg_ok;
+    if (const auto* boundVariable = std::get_if<BoundVar>(&left.value)) {
+        return boundVariable->index == std::get<BoundVar>(right.value).index;
     }
-
+    if (const auto* freeVariable = std::get_if<FreeVar>(&left.value)) {
+        return freeVariable->name == std::get<FreeVar>(right.value).name;
+    }
+    if (const auto* macro = std::get_if<Macro>(&left.value)) {
+        return macro->name == std::get<Macro>(right.value).name;
+    }
+    if (const auto* application = std::get_if<Application>(&left.value)) {
+        const auto& other = std::get<Application>(right.value);
+        return *application->function == *other.function &&
+               *application->argument == *other.argument;
+    }
+    if (const auto* lambda = std::get_if<Lambda>(&left.value)) {
+        return *lambda->body == *std::get<Lambda>(right.value).body;
+    }
+    if (const auto* io = std::get_if<Io>(&left.value)) {
+        const auto& other = std::get<Io>(right.value);
+        if (io->function != other.function) {
+            return false;
+        }
+        const bool argumentsEqual =
+            (!io->argument && !other.argument) ||
+            (io->argument && other.argument && *io->argument == *other.argument);
+        const bool continuationsEqual =
+            (!io->continuation && !other.continuation) ||
+            (io->continuation && other.continuation && *io->continuation == *other.continuation);
+        const bool thirdArgumentsEqual = (!io->thirdArgument && !other.thirdArgument) ||
+                                         (io->thirdArgument && other.thirdArgument &&
+                                          *io->thirdArgument == *other.thirdArgument);
+        return argumentsEqual && continuationsEqual && thirdArgumentsEqual;
+    }
     return false;
 }
 
-//Function for checking t he validity of bounded vars
-inline bool lc_at(const Term& t, int k) {
-    if (auto* x = std::get_if<BoundVar>(&t.value))    return x->index < k;
-    if (std::holds_alternative<FreeVar>(t.value))     return true;
-    if (std::holds_alternative<Macro>(t.value))       return true;
-    if (auto* x = std::get_if<Application>(&t.value)) return lc_at(*x->function, k) && lc_at(*x->argument, k);
-    if (auto* x = std::get_if<Lambda>(&t.value))      return lc_at(*x->body, k + 1);
-    if (auto* x = std::get_if<IO>(&t.value)) {
-        bool a = !x->argument     || lc_at(*x->argument, k);
-        bool c = !x->continuation || lc_at(*x->continuation, k);
-        bool third = !x->third_argument || lc_at(*x->third_argument, k);
-        return a && c && third;
+/** Checks a term's bound variables with the current number of active binders. */
+inline bool isWellScopedAt(const Term& term, int binderCount) {
+    if (const auto* boundVariable = std::get_if<BoundVar>(&term.value)) {
+        return boundVariable->index >= 0 && boundVariable->index < binderCount;
+    }
+    if (std::holds_alternative<FreeVar>(term.value) || std::holds_alternative<Macro>(term.value)) {
+        return true;
+    }
+    if (const auto* application = std::get_if<Application>(&term.value)) {
+        return isWellScopedAt(*application->function, binderCount) &&
+               isWellScopedAt(*application->argument, binderCount);
+    }
+    if (const auto* lambda = std::get_if<Lambda>(&term.value)) {
+        return isWellScopedAt(*lambda->body, binderCount + 1);
+    }
+    if (const auto* io = std::get_if<Io>(&term.value)) {
+        return (!io->argument || isWellScopedAt(*io->argument, binderCount)) &&
+               (!io->continuation || isWellScopedAt(*io->continuation, binderCount)) &&
+               (!io->thirdArgument || isWellScopedAt(*io->thirdArgument, binderCount));
     }
     return true;
 }
 
-inline bool lc(const Term& t) { return lc_at(t, 0); }
+/** Checks that a term has no unbound de Bruijn indices. */
+inline bool isWellScoped(const Term& term) {
+    return isWellScopedAt(term, 0);
+}

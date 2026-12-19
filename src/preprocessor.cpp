@@ -13,13 +13,15 @@
 
 namespace {
 
+/** Holds expanded text together with its original source locations. */
 struct ExpandedSource {
-    std::string text;
-    std::vector<SourceLocation> line_locations;
-    SourceLocation eof_location;
+    std::string text;                          ///< Preprocessed source text.
+    std::vector<SourceLocation> lineLocations; ///< Original file and line for each expanded line.
+    SourceLocation eofLocation;                ///< Original location corresponding to end of input.
 };
 
-std::string read_file(const std::filesystem::path& path) {
+/** Reads a file completely and reports open or read failures. */
+std::string readFile(const std::filesystem::path& path) {
     std::ifstream file(path);
     if (!file) {
         throw std::runtime_error("could not open insert file '" + path.string() + "'");
@@ -33,13 +35,15 @@ std::string read_file(const std::filesystem::path& path) {
     return contents.str();
 }
 
-void validate_header(const ExpandedSource& contents, const std::filesystem::path& path) {
+/** Parses an expanded header and rejects executable definitions. */
+void validateHeader(const ExpandedSource& contents, const std::filesystem::path& path) {
     try {
-        std::vector<SourceLocation> line_locations = contents.line_locations;
+        std::vector<SourceLocation> lineLocations = contents.lineLocations;
         if (contents.text.empty() || contents.text.back() == '\n') {
-            line_locations.push_back(contents.eof_location);
+            lineLocations.push_back(contents.eofLocation);
         }
-        Parser parser(Lexer::tokenize(contents.text, line_locations));
+
+        Parser parser(lexer::tokenize(contents.text, lineLocations));
         const Program program = parser.parseProgram();
         for (const Definition& definition : program.definitions) {
             if (!definition.isMacro) {
@@ -51,123 +55,123 @@ void validate_header(const ExpandedSource& contents, const std::filesystem::path
     }
 }
 
-ExpandedSource expand_source(const std::string& source, const std::filesystem::path& source_path,
-                             std::vector<std::filesystem::path>& include_stack,
-                             std::set<std::filesystem::path>& included_headers) {
-    static const std::regex insert_pattern(R"rx(^[ \t]*insert[ \t]+"([^"]+)"[ \t]*;[ \t]*$)rx");
-    static const std::regex insert_keyword_pattern(R"(^[ \t]*insert(?:[ \t]|$))");
+/**
+ * Expands insert directives recursively while preserving original line metadata
+ * and preventing recursive or duplicate header inclusion.
+ */
+ExpandedSource expandSource(const std::string& source, const std::filesystem::path& sourcePath,
+                            std::vector<std::filesystem::path>& includeStack,
+                            std::set<std::filesystem::path>& includedHeaders) {
+    static const std::regex insertPattern(R"rx(^[ \t]*insert[ \t]+"([^"]+)"[ \t]*;[ \t]*$)rx");
+    static const std::regex insertKeywordPattern(R"(^[ \t]*insert(?:[ \t]|$))");
 
     ExpandedSource result;
-    const std::filesystem::path source_directory = source_path.parent_path();
-    std::size_t line_number = 1;
-    std::size_t line_start = 0;
+    const std::filesystem::path sourceDirectory = sourcePath.parent_path();
+    std::size_t lineNumber = 1;
+    std::size_t lineStart = 0;
 
-    while (line_start < source.size()) {
-        const std::size_t newline = source.find('\n', line_start);
-        const bool has_newline = newline != std::string::npos;
-        const std::size_t line_end = has_newline ? newline : source.size();
-        const std::string line = source.substr(line_start, line_end - line_start);
-        const std::string directive_line = !line.empty() && line.back() == '\r'
-            ? line.substr(0, line.size() - 1)
-            : line;
+    while (lineStart < source.size()) {
+        const std::size_t newline = source.find('\n', lineStart);
+        const bool hasNewline = newline != std::string::npos;
+        const std::size_t lineEnd = hasNewline ? newline : source.size();
+        const std::string line = source.substr(lineStart, lineEnd - lineStart);
+        const std::string directiveLine =
+            !line.empty() && line.back() == '\r' ? line.substr(0, line.size() - 1) : line;
 
         std::smatch match;
-        if (std::regex_match(directive_line, match, insert_pattern)) {
-            const std::filesystem::path insert_path(match[1].str());
-            if (insert_path.extension() != ".lbh") {
-                throw std::runtime_error("insert file must have the .lbh extension: '" + insert_path.string() + "'");
+        if (std::regex_match(directiveLine, match, insertPattern)) {
+            const std::filesystem::path insertPath(match[1].str());
+            if (insertPath.extension() != ".lbh") {
+                throw std::runtime_error("insert file must have the .lbh extension: '" +
+                                         insertPath.string() + "'");
             }
 
-            const std::filesystem::path requested_path = insert_path.is_absolute()
-                ? insert_path
-                : source_directory / insert_path;
-            std::error_code canonical_error;
-            const std::filesystem::path resolved_path =
-                std::filesystem::canonical(requested_path, canonical_error);
-            if (canonical_error) {
-                throw std::runtime_error("could not resolve insert file '" + requested_path.string()
-                                         + "': " + canonical_error.message());
+            const std::filesystem::path requestedPath =
+                insertPath.is_absolute() ? insertPath : sourceDirectory / insertPath;
+            std::error_code canonicalError;
+            const std::filesystem::path resolvedPath =
+                std::filesystem::canonical(requestedPath, canonicalError);
+            if (canonicalError) {
+                throw std::runtime_error("could not resolve insert file '" +
+                                         requestedPath.string() + "': " + canonicalError.message());
             }
-            if (std::find(include_stack.begin(), include_stack.end(), resolved_path) != include_stack.end()) {
-                throw std::runtime_error("recursive lambda header inclusion detected: '" + resolved_path.string() + "'");
+            if (std::find(includeStack.begin(), includeStack.end(), resolvedPath) !=
+                includeStack.end()) {
+                throw std::runtime_error("recursive lambda header inclusion detected: '" +
+                                         resolvedPath.string() + "'");
             }
 
-            if (included_headers.insert(resolved_path).second) {
-                const std::string contents = read_file(resolved_path);
-                include_stack.push_back(resolved_path);
-                ExpandedSource expanded_contents;
+            if (includedHeaders.insert(resolvedPath).second) {
+                const std::string headerSource = readFile(resolvedPath);
+                includeStack.push_back(resolvedPath);
+                ExpandedSource expandedHeader;
                 try {
-                    expanded_contents = expand_source(
-                        contents, resolved_path, include_stack, included_headers);
+                    expandedHeader =
+                        expandSource(headerSource, resolvedPath, includeStack, includedHeaders);
                 } catch (...) {
-                    include_stack.pop_back();
+                    includeStack.pop_back();
                     throw;
                 }
-                include_stack.pop_back();
+                includeStack.pop_back();
 
-                validate_header(expanded_contents, resolved_path);
-                result.text += expanded_contents.text;
-                result.line_locations.insert(
-                    result.line_locations.end(),
-                    expanded_contents.line_locations.begin(),
-                    expanded_contents.line_locations.end()
-                );
-                if (has_newline && (expanded_contents.text.empty()
-                                    || expanded_contents.text.back() != '\n')) {
-                    if (expanded_contents.text.empty()) {
-                        result.line_locations.push_back(SourceLocation{
-                            line_number, 1, "", source_path.string()
-                        });
+                validateHeader(expandedHeader, resolvedPath);
+                result.text += expandedHeader.text;
+                result.lineLocations.insert(result.lineLocations.end(),
+                                            expandedHeader.lineLocations.begin(),
+                                            expandedHeader.lineLocations.end());
+                if (hasNewline &&
+                    (expandedHeader.text.empty() || expandedHeader.text.back() != '\n')) {
+                    if (expandedHeader.text.empty()) {
+                        result.lineLocations.push_back(
+                            SourceLocation{lineNumber, 1, "", sourcePath.string()});
                     }
                     result.text += '\n';
                 }
             }
         } else {
-            if (std::regex_search(directive_line, insert_keyword_pattern)) {
-                throw std::runtime_error("malformed insert directive: " + directive_line);
+            if (std::regex_search(directiveLine, insertKeywordPattern)) {
+                throw std::runtime_error("malformed insert directive: " + directiveLine);
             }
+
             result.text += line;
-            result.line_locations.push_back(SourceLocation{
-                line_number, 1, "", source_path.string()
-            });
-            if (has_newline) {
+            result.lineLocations.push_back(SourceLocation{lineNumber, 1, "", sourcePath.string()});
+            if (hasNewline) {
                 result.text += '\n';
             }
         }
 
-        if (!has_newline) {
+        if (!hasNewline) {
             break;
         }
-        line_start = newline + 1;
-        ++line_number;
+        lineStart = newline + 1;
+        ++lineNumber;
     }
 
-    const std::size_t last_newline = source.rfind('\n');
-    const std::size_t eof_line = static_cast<std::size_t>(
-        std::count(source.begin(), source.end(), '\n') + 1);
-    const std::size_t eof_column = source.empty() || source.back() == '\n'
-        ? 1
-        : (last_newline == std::string::npos
-            ? source.size() + 1
-            : source.size() - last_newline);
-    result.eof_location = SourceLocation{
-        eof_line, eof_column, "", source_path.string()
-    };
+    const std::size_t lastNewline = source.rfind('\n');
+    const std::size_t eofLine =
+        static_cast<std::size_t>(std::count(source.begin(), source.end(), '\n') + 1);
+    const std::size_t eofColumn =
+        source.empty() || source.back() == '\n'
+            ? 1
+            : (lastNewline == std::string::npos ? source.size() + 1 : source.size() - lastNewline);
+    result.eofLocation = SourceLocation{eofLine, eofColumn, "", sourcePath.string()};
 
     return result;
 }
 
-}
+} // namespace
 
-std::string preprocessor::process(const std::string& source, const std::filesystem::path& source_path,
-                                  std::vector<SourceLocation>* line_locations) const {
-    std::vector<std::filesystem::path> include_stack;
-    std::set<std::filesystem::path> included_headers;
-    ExpandedSource expanded = expand_source(source, source_path, include_stack, included_headers);
-    if (line_locations) {
-        *line_locations = std::move(expanded.line_locations);
+/** Expands headers and optionally returns a source map for the expanded text. */
+std::string Preprocessor::process(const std::string& source,
+                                  const std::filesystem::path& sourcePath,
+                                  std::vector<SourceLocation>* lineLocations) const {
+    std::vector<std::filesystem::path> includeStack;
+    std::set<std::filesystem::path> includedHeaders;
+    ExpandedSource expanded = expandSource(source, sourcePath, includeStack, includedHeaders);
+    if (lineLocations) {
+        *lineLocations = std::move(expanded.lineLocations);
         if (expanded.text.empty() || expanded.text.back() == '\n') {
-            line_locations->push_back(std::move(expanded.eof_location));
+            lineLocations->push_back(std::move(expanded.eofLocation));
         }
     }
     return std::move(expanded.text);

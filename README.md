@@ -1,40 +1,43 @@
-# lambda-calculus-interpreter
-A lightweight interpreter for my adapted version of lambda calculus,  to be used as a real programming language. Written in C++
+# Lambda Calculus Interpreter
 
-## Preprocessor
+A C++17 interpreter for a small lambda-calculus language. The program preprocesses
+`.lb` source files, tokenizes and parses them into an AST, then evaluates the
+result. It supports lazy evaluation, Church-encoded values, and built-in
+console I/O.
 
-Source files can include a lambda header with a directive on its own line:
+## Build
 
-```text
-insert "path/to/macros.lbh";
+From the repository root, build with `g++`:
+
+```powershell
+g++ -std=c++17 -O2 -I include src\main.cpp src\Lexer.cpp src\Parser.cpp src\Evaluator.cpp src\io_functions.cpp src\preprocessor.cpp -o lambda.exe
 ```
 
-The path is resolved relative to the source file. Inserted files must use the
-`.lbh` extension and may contain only macro definitions (such as
-`$identity = Lx.x;`); regular definitions, including `main`, are rejected.
-Headers can insert other `.lbh` files using the same directive; nested paths
-are resolved relative to the header containing the directive. Inclusion cycles
-are rejected, and each canonical header is expanded only once per source file,
-even when multiple headers include it. Header contents are inserted before the
-source is tokenized.
+## Run
 
-Parser and runtime diagnostics identify the definition that failed and report
-the 1-based line and column of the offending token or operation. If evaluation
-fails inside a macro body, the diagnostic points to that macro definition.
+Run the interpreter from the repository root so source and input-file paths
+resolve as expected:
 
-## File IO
+```powershell
+.\lambda.exe .\lambda-files\countdown.lb
+.\lambda.exe .\lambda-files\interpreter\main.lb
+```
 
-`@readFile(path[, continuation])` reads a file and returns its contents as a
-Church-encoded list of Church numerals. `@writeFile(path, values[, continuation])`
-writes that list and returns it. If a continuation is supplied, the result is
-passed to it and the IO expression returns the continuation's result.
+Programs can read and write console input through the language's built-in I/O
+definitions. For example, `@readInt` reads an integer and `@writeInt` prints
+one. Some examples also use `input.lambda` as an input file.
 
-The path argument can be either a quoted string (for example,
-`@readFile("data.txt")`) or a Church list of numerals. File contents always
-use the list representation used by the language's other text values:
-`$nil = Lc.Ln.n;` and
-`$cons = Lhead.Ltail.Lc.Ln.c head (tail c n);`. Elements are byte values from 0 to
-255, so file contents are handled byte-for-byte, including embedded NUL bytes;
-paths cannot contain NUL. Quoted paths support `\"`, `\\`, `\n`, `\r`, `\t`,
-and `\0` escapes. Relative paths use the process working directory, and
-`@writeFile` truncates an existing file.
+## Language
+
+- Lambda abstractions use `Lx.body`; applications are written by juxtaposition
+  and associate to the left. Parentheses group expressions.
+- The preprocessor handles `$name = expression;` definitions and `insert`
+  directives. Shared definitions can be placed in `.lbh` files.
+- The interpreter uses Church encodings for numerals, booleans, and lists.
+
+Example:
+
+```text
+$identity = Lx.x;
+main = identity;
+```

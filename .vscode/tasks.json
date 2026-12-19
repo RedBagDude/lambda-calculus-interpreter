@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build lambda",
+      "type": "cppbuild",
+      "command": "C:/msys64/ucrt64/bin/g++.exe",
+      "args": [
+        "-fdiagnostics-color=always",
+        "-std=c++17",
+        "-Wall",
+        "-Wextra",
+        "-Iinclude",
+        "src/main.cpp",
+        "src/Lexer.cpp",
+        "src/Parser.cpp",
+        "src/Evaluator.cpp",
+        "src/io_functions.cpp",
+        "src/preprocessor.cpp",
+        "-o",
+        "lambda.exe"
+      ],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$gcc",
+      "group": { "kind": "build", "isDefault": true },
+      "detail": "g++ 16.1.0 (MSYS2 UCRT64) -> lambda.exe"
+    }
+  ]
+}

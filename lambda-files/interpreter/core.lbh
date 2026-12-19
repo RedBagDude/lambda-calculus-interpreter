@@ -26,7 +26,8 @@ $head = Llist.list 0 (Lfirst.Lrest.first);
 $tail = Llist.list $nil (Lfirst.Lrest.rest);
 $skipSpace = $fix (Lself.Llist.
     $if ($isNil list) list
-        ($if ($or ($eq ($head list) 32) ($eq ($head list) 10))
+        ($if ($or ($eq ($head list) 32)
+                  ($or ($eq ($head list) 10) ($eq ($head list) 13)))
             (self ($tail list))
             list));
 $toScott = Ltext.text $cons $nil;

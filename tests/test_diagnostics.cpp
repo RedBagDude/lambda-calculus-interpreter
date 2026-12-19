@@ -12,21 +12,25 @@
 
 namespace {
 
-bool parser_reports_definition_and_location() {
+/** Ensures parser failures identify the definition without printing coordinates. */
+bool parserReportsDefinitionWithoutCoordinates() {
     try {
-        Parser parser(Lexer::tokenize("\nmain = ;"));
+        Parser parser(lexer::tokenize("\nmain = ;"));
         parser.parseProgram();
     } catch (const std::exception& error) {
         const std::string message = error.what();
-        return message.find("definition 'main'") != std::string::npos
-            && message.find("line 2, column 8") != std::string::npos
-            && message.find("expected an expression") != std::string::npos;
+        return message.find("Syntax error:") == 0 &&
+               message.find("expected an expression") != std::string::npos &&
+               message.find("at definition main.") != std::string::npos &&
+               message.find("line ") == std::string::npos &&
+               message.find("column ") == std::string::npos;
     }
     return false;
 }
 
-bool evaluator_reports_macro_definition_and_location() {
-    Parser parser(Lexer::tokenize("$broken = $missing;\nmain = $broken;"));
+/** Ensures runtime failures identify the macro containing the invalid reference. */
+bool evaluatorReportsMacroDefinitionWithoutCoordinates() {
+    Parser parser(lexer::tokenize("$broken = $missing;\nmain = $broken;"));
     const Program program = parser.parseProgram();
 
     try {
@@ -34,56 +38,60 @@ bool evaluator_reports_macro_definition_and_location() {
         evaluator.run();
     } catch (const std::exception& error) {
         const std::string message = error.what();
-        return message.find("definition '$broken'") != std::string::npos
-            && message.find("line 1, column 11") != std::string::npos
-            && message.find("undefined macro '$missing'") != std::string::npos;
+        return message.find("Evaluation error:") == 0 &&
+               message.find("undefined macro '$missing'") != std::string::npos &&
+               message.find("at definition $broken.") != std::string::npos &&
+               message.find("line ") == std::string::npos &&
+               message.find("column ") == std::string::npos;
     }
     return false;
 }
 
-bool evaluator_reports_original_header_location() {
+/** Ensures preprocessing preserves macro attribution without exposing source paths. */
+bool evaluatorReportsMacroDefinitionFromHeader() {
     const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path directory =
         std::filesystem::temp_directory_path() / ("lambda-diagnostics-" + std::to_string(suffix));
     std::filesystem::create_directories(directory);
-    const std::filesystem::path header_path = directory / "macros.lbh";
+    const std::filesystem::path headerPath = directory / "macros.lbh";
     {
-        std::ofstream header(header_path);
+        std::ofstream header(headerPath);
         header << "$broken = $missing;\n";
     }
 
-    std::vector<SourceLocation> source_lines;
-    const std::string expanded = preprocessor().process(
-        "insert \"macros.lbh\";\nmain = $broken;", directory / "program.lb", &source_lines);
-    const Program program = Parser(Lexer::tokenize(expanded, source_lines)).parseProgram();
-    bool has_expected_location = false;
+    std::vector<SourceLocation> sourceLines;
+    const std::string expanded = Preprocessor().process("insert \"macros.lbh\";\nmain = $broken;",
+                                                        directory / "program.lb", &sourceLines);
+    const Program program = Parser(lexer::tokenize(expanded, sourceLines)).parseProgram();
+    bool hasExpectedDefinition = false;
     try {
         Evaluator evaluator(program);
         evaluator.run();
     } catch (const std::exception& error) {
         const std::string message = error.what();
-        has_expected_location = message.find("definition '$broken'") != std::string::npos
-            && message.find(header_path.string()) != std::string::npos
-            && message.find("line 1, column 11") != std::string::npos;
+        hasExpectedDefinition = message.find("at definition $broken.") != std::string::npos &&
+                                message.find("line ") == std::string::npos &&
+                                message.find("column ") == std::string::npos;
     }
 
     std::filesystem::remove_all(directory);
-    return has_expected_location;
+    return hasExpectedDefinition;
 }
 
-}
+} // namespace
 
+/** Runs diagnostic regression tests for parser, evaluator, and preprocessor paths. */
 int main() {
-    if (!parser_reports_definition_and_location()) {
-        std::cerr << "Parser diagnostic did not include its definition, line, and column.\n";
+    if (!parserReportsDefinitionWithoutCoordinates()) {
+        std::cerr << "Parser diagnostic did not identify its definition without coordinates.\n";
         return 1;
     }
-    if (!evaluator_reports_macro_definition_and_location()) {
-        std::cerr << "Evaluator diagnostic did not identify the failing macro definition and location.\n";
+    if (!evaluatorReportsMacroDefinitionWithoutCoordinates()) {
+        std::cerr << "Evaluator diagnostic did not identify the failing macro definition.\n";
         return 1;
     }
-    if (!evaluator_reports_original_header_location()) {
-        std::cerr << "Evaluator diagnostic did not preserve the original lambda header location.\n";
+    if (!evaluatorReportsMacroDefinitionFromHeader()) {
+        std::cerr << "Evaluator diagnostic did not identify the failing header definition.\n";
         return 1;
     }
     std::cout << "Diagnostic tests passed\n";

@@ -4,82 +4,79 @@
 #include <string>
 #include <utility>
 
+/**
+ * Identifies the lexical categories accepted by the source-language lexer.
+ */
 enum class TokenType {
-    LAMBDA,
-    DOT,
-    LPAREN,
-    RPAREN,
-    IDENTIFIER,
-    END_OF_FILE,
-    ASSIGN,
-    MACRO,
-    IO,
-    SEMICOLON,
-    NUMBER,
-    STRING,
-    UNKNOWN,
-    COMMA
+    Lambda,     ///< The `L` lambda-abstraction marker.
+    Dot,        ///< Separates a lambda parameter from its body.
+    LeftParen,  ///< Opens a grouped expression or IO argument list.
+    RightParen, ///< Closes a grouped expression or IO argument list.
+    Identifier, ///< Names a variable or executable definition.
+    EndOfFile,  ///< Marks the end of the token stream.
+    Assign,     ///< Separates a definition name from its expression.
+    Macro,      ///< Names a macro, including its `$` prefix in source.
+    Io,         ///< Names an IO operation, including its `@` prefix in source.
+    Semicolon,  ///< Terminates a definition.
+    Number,     ///< A decimal integer literal.
+    String,     ///< A quoted string literal.
+    Unknown,    ///< A character sequence not recognized by the lexer.
+    Comma       ///< Separates IO arguments.
 };
 
+/**
+ * Stores a token's type, decoded value, and source position.
+ */
 struct Token {
-    TokenType type;
-    std::string value;
-    std::size_t line;
-    std::size_t column;
-    std::size_t offset;
-    std::string source_name;
+    TokenType type;         ///< The lexical category.
+    std::string value;      ///< The token payload, without syntactic prefixes.
+    std::size_t line;       ///< The 1-based source line.
+    std::size_t column;     ///< The 1-based source column.
+    std::size_t offset;     ///< The byte offset in the tokenized source.
+    std::string sourceName; ///< The source file, if supplied by preprocessing.
 
+    /**
+     * Creates a token and optionally records its source position.
+     */
     Token(TokenType type, const std::string& value = "", std::size_t line = 0,
-          std::size_t column = 0, std::size_t offset = 0, std::string source_name = "")
+          std::size_t column = 0, std::size_t offset = 0, std::string sourceName = "")
         : type(type), value(value), line(line), column(column), offset(offset),
-          source_name(std::move(source_name)) {}
+          sourceName(std::move(sourceName)) {}
 };
 
-inline std::string tokentype_to_string(TokenType tt) {
-    switch (tt) {
-
-    case TokenType::LAMBDA:
+/**
+ * Returns the stable diagnostic name for a token type.
+ */
+inline std::string tokenTypeToString(TokenType tokenType) {
+    switch (tokenType) {
+    case TokenType::Lambda:
         return "LAMBDA";
-
-    case TokenType::DOT:
+    case TokenType::Dot:
         return "DOT";
-
-    case TokenType::LPAREN:
+    case TokenType::LeftParen:
         return "LPAREN";
-
-    case TokenType::RPAREN:
+    case TokenType::RightParen:
         return "RPAREN";
-
-    case TokenType::IDENTIFIER:
+    case TokenType::Identifier:
         return "IDENTIFIER";
-
-    case TokenType::END_OF_FILE:
+    case TokenType::EndOfFile:
         return "END_OF_FILE";
-
-    case TokenType::ASSIGN:
+    case TokenType::Assign:
         return "ASSIGN";
-
-    case TokenType::MACRO:
+    case TokenType::Macro:
         return "MACRO";
-
-    case TokenType::IO:
+    case TokenType::Io:
         return "IO";
-
-    case TokenType::SEMICOLON:
+    case TokenType::Semicolon:
         return "SEMICOLON";
-
-    case TokenType::NUMBER:
+    case TokenType::Number:
         return "NUMBER";
-
-    case TokenType::STRING:
+    case TokenType::String:
         return "STRING";
-
-    case TokenType::UNKNOWN:
+    case TokenType::Unknown:
         return "UNKNOWN";
-    
-    case TokenType::COMMA:
+    case TokenType::Comma:
         return "COMMA";
-
     }
     return "UNKNOWN";
 }

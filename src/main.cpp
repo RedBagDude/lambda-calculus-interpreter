@@ -1,16 +1,19 @@
-
-#include "../include/Token.h"
+#include "../include/AST.h"
+#include "../include/Evaluator.h"
 #include "../include/Lexer.h"
 #include "../include/Parser.h"
-#include "../include/Evaluator.h"
-#include "../include/AST.h"
+#include "../include/Token.h"
 #include "../include/preprocessor.h"
+
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
-#include <variant>
+#include <vector>
 
+/**
+ * Loads, preprocesses, parses, and evaluates one lambda-language source file.
+ */
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "uso: " << argv[0] << " <archivo.lb>\n";
@@ -22,40 +25,42 @@ int main(int argc, char** argv) {
         std::cerr << "error: no se pudo abrir '" << argv[1] << "'\n";
         return 1;
     }
-    std::stringstream buf;
-    buf << file.rdbuf();
-    std::string src = buf.str();
 
-    std::vector<SourceLocation> source_lines;
+    std::stringstream sourceBuffer;
+    sourceBuffer << file.rdbuf();
+    std::string sourceText = sourceBuffer.str();
+
+    std::vector<SourceLocation> sourceLines;
     try {
-        src = preprocessor().process(src, argv[1], &source_lines);
-    } catch (const std::exception& e) {
-        std::cerr << "Preprocessor error: " << e.what() << "\n";
+        sourceText = Preprocessor().process(sourceText, argv[1], &sourceLines);
+    } catch (const std::exception& error) {
+        std::cerr << "Preprocessor error: " << error.what() << '\n';
         return 1;
     }
 
     std::vector<Token> tokens;
     try {
-        tokens = Lexer::tokenize(src, source_lines);
-    } catch (const std::exception& e) {
-        std::cerr << "Lexical error: " << e.what() << "\n";
+        tokens = lexer::tokenize(sourceText, sourceLines);
+    } catch (const std::exception& error) {
+        std::cerr << "Lexical error: " << error.what() << '\n';
         return 1;
     }
 
-    Program prog;
+    Program program;
     try {
-        Parser p(tokens);
-        prog = p.parseProgram();
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << "\n";
+        Parser parser(tokens);
+        program = parser.parseProgram();
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
 
     try {
-        Evaluator ev(prog);
-        Term result = ev.run();
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << "\n";
+        Evaluator evaluator(program);
+        const Term result = evaluator.run();
+        (void)result;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
         return 1;
     }
 

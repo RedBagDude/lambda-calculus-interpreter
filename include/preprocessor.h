@@ -6,8 +6,14 @@
 #include <string>
 #include <vector>
 
-class preprocessor {
-public:
-    std::string process(const std::string& source, const std::filesystem::path& source_path,
-                        std::vector<SourceLocation>* line_locations = nullptr) const;
+/**
+ * Expands `insert` directives and validates included lambda headers.
+ */
+class Preprocessor {
+  public:
+    /**
+     * Expands a source file and optionally returns original locations for its lines.
+     */
+    std::string process(const std::string& source, const std::filesystem::path& sourcePath,
+                        std::vector<SourceLocation>* lineLocations = nullptr) const;
 };

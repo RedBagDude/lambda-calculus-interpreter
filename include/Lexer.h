@@ -1,23 +1,47 @@
 #pragma once
 
-#include "Token.h"
 #include "SourceLocation.h"
+#include "Token.h"
 
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
-#include <optional>
 
+/**
+ * Converts source text into tokens while retaining original-source metadata.
+ */
+namespace lexer {
+namespace detail {
+/**
+ * Consumes and returns a consecutive sequence of decimal digits.
+ */
+std::string getNumber(const std::string& input, std::size_t& position);
 
-namespace Lexer {
+/**
+ * Consumes and returns a consecutive identifier.
+ */
+std::string getIdentifier(const std::string& input, std::size_t& position);
 
-    namespace detail {
-        std::string get_number(const std::string& input, size_t& position);
-        std::string get_identifier(const std::string& input, size_t& position);
-        std::optional<Token> skip_comment(const std::string& input, size_t& position);
+/**
+ * Skips a comment at the current position, returning EOF when it ends the input.
+ */
+std::optional<Token> skipComment(const std::string& input, std::size_t& position);
 
-        Token get_next_token( const std::string& input, size_t& position);
-    }
-    std::vector<Token> tokenize(const std::string& input);
-    std::vector<Token> tokenize(const std::string& input,
-                                const std::vector<SourceLocation>& line_locations);
-};
+/**
+ * Reads the next token, advancing the input position.
+ */
+Token getNextToken(const std::string& input, std::size_t& position);
+} // namespace detail
+
+/**
+ * Tokenizes source text and assigns positions based on the text itself.
+ */
+std::vector<Token> tokenize(const std::string& input);
+
+/**
+ * Tokenizes expanded source and maps generated lines to their original sources.
+ */
+std::vector<Token> tokenize(const std::string& input,
+                            const std::vector<SourceLocation>& lineLocations);
+} // namespace lexer
