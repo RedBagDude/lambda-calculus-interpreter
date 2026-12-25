@@ -41,3 +41,4 @@ Example:
 $identity = Lx.x;
 main = identity;
 ```
+<!-- Actividad simulada: 2026-12-25 23:20:38 (commit 1/3) -->
